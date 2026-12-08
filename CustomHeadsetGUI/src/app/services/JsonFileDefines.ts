@@ -28,10 +28,38 @@ export type Settings = {
   pimaxArtisan: PimaxArtisanConfig,
   generalHeadset: GeneralHeadsetConfig,
   customShader: CustomShaderConfig,
+  poseSmoothing: PoseSmoothingConfig,
   forceTracking: boolean,
   forceTrackingHeadsetOnly: boolean,
   takeCompositorScreenshots: boolean,
   watchDistortionProfiles: boolean,
+}
+export type PoseSmoothingDeviceConfig = {
+  enable: boolean,
+  filterPosition: boolean,
+  filterRotation: boolean,
+  positionMinCutoffHz: number,
+  positionBeta: number,
+  rotationMinCutoffHz: number,
+  rotationBeta: number,
+  derivativeCutoffHz: number,
+  outlierStrength: number,
+  outlierPersistMs: number,
+  maxPredictionMs: number,
+  reacquireBlendMs: number,
+  filterVelocity: boolean
+}
+export type PoseSmoothingPreset = 'off' | 'light' | 'balanced' | 'strong' | 'custom';
+export type PoseSmoothingConfig = {
+  enable: boolean,
+  preset: PoseSmoothingPreset,
+  intensity: number,
+  mode: 'adaptive' | 'fixed',
+  commonModeDetection: boolean,
+  linkControllers: boolean,
+  hmd: PoseSmoothingDeviceConfig,
+  leftController: PoseSmoothingDeviceConfig,
+  rightController: PoseSmoothingDeviceConfig
 }
 export type StationaryDimmingConfig = {
   enable: boolean,

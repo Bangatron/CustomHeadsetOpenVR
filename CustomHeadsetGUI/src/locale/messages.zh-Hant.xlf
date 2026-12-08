@@ -1694,6 +1694,214 @@
         <source>Vertical field of view of the foveation camera in degrees. This controls how much of the scene is visible in the foveated region. This must match the application settings.</source>
         <target state="translated">注視點渲染攝影機的垂直視野角度（度）。這控制注視點區域中可見的場景範圍。這必須與應用程式設定一致。</target>
       </trans-unit>
+      <trans-unit id="941728019875035935" datatype="html">
+        <source>Smoothing</source>
+        <target state="translated">平滑化</target>
+      </trans-unit>
+      <trans-unit id="861236065390358195" datatype="html">
+        <source>Stabilizes the tracking of Pimax SLAM headsets (such as the Dream Air) inside the driver: it calms stationary jitter, ignores single-frame tracking jumps and can bridge very short controller tracking losses. Changes apply immediately, no SteamVR restart needed. Smoothing always adds a little delay: stronger smoothing = steadier but slightly laggier tracking. Every setting can be turned off to return to completely unfiltered tracking.</source>
+        <target state="translated">在驅動程式內穩定 Pimax SLAM 頭戴裝置（如 Dream Air）的追蹤：抑制靜止時的抖動、忽略單幀的追蹤跳變，並可彌補控制器極短暫的追蹤遺失。變更會立即生效，無需重新啟動 SteamVR。平滑化一定會增加些許延遲：越強越穩定，但延遲也略增。可全部關閉以恢復完全未經過濾的追蹤。</target>
+      </trans-unit>
+      <trans-unit id="3437679369074503203" datatype="html">
+        <source>Global</source>
+        <target state="translated">全域</target>
+      </trans-unit>
+      <trans-unit id="6672326111600813062" datatype="html">
+        <source>Enable smoothing</source>
+        <target state="translated">啟用平滑化</target>
+      </trans-unit>
+      <trans-unit id="2570605057090011516" datatype="html">
+        <source>Master switch. When off, tracking is passed through completely unmodified.</source>
+        <target state="translated">主開關。關閉時，追蹤資料將完全不經修改直接傳遞。</target>
+      </trans-unit>
+      <trans-unit id="6333857424161463201" datatype="html">
+        <source>Preset</source>
+        <target state="translated">預設組合</target>
+      </trans-unit>
+      <trans-unit id="8656364830468142685" datatype="html">
+        <source>Light: steadier at rest with almost no added delay. Balanced: noticeably steadier controllers, bridges short tracking losses. Strong: maximum steadiness, more delay. Editing any value switches to Custom. Off disables smoothing.</source>
+        <target state="translated">輕度：靜止時更穩定，幾乎不增加延遲。平衡：控制器明顯更穩定，並可彌補短暫的追蹤遺失。強力：最大穩定度，但延遲較高。編輯任何數值會切換為自訂。關閉則停用平滑化。</target>
+      </trans-unit>
+      <trans-unit id="2371969152424922743" datatype="html">
+        <source>Overall intensity</source>
+        <target state="translated">整體強度</target>
+      </trans-unit>
+      <trans-unit id="5245908408030795344" datatype="html">
+        <source>Filtering mode</source>
+        <target state="translated">濾波模式</target>
+      </trans-unit>
+      <trans-unit id="7878713052592425172" datatype="html">
+        <source>Adaptive (recommended) smooths strongly at rest and automatically relaxes while moving, so fast moves keep up. Fixed always smooths with the same strength, which is simpler but lags during fast moves.</source>
+        <target state="translated">自適應（建議）在靜止時強力平滑，移動時自動放寬，因此快速動作也能跟上。固定模式則始終以相同強度平滑，較簡單，但快速動作時會有延遲。</target>
+      </trans-unit>
+      <trans-unit id="3881735440369880475" datatype="html">
+        <source>Adaptive (recommended)</source>
+        <target state="translated">自適應（建議）</target>
+      </trans-unit>
+      <trans-unit id="4108478337308251505" datatype="html">
+        <source>Fixed</source>
+        <target state="translated">固定</target>
+      </trans-unit>
+      <trans-unit id="7414101077978604225" datatype="html">
+        <source>Keep devices in sync after tracking-space changes</source>
+        <target state="translated">追蹤空間變化後保持裝置同步</target>
+      </trans-unit>
+      <trans-unit id="647668784888097193" datatype="html">
+        <source>If the headset and a controller both jump by the same amount at once (tracking relocalization), treat it as the whole play space moving and glide all devices together instead of each one reacting separately.</source>
+        <target state="translated">若頭戴裝置與控制器同時出現相同幅度的跳變（追蹤重新定位），則視為整個遊玩空間移動，讓所有裝置一起平滑過渡，而不是各自獨立反應。</target>
+      </trans-unit>
+      <trans-unit id="458743213625442340" datatype="html">
+        <source>Link left and right controller settings</source>
+        <target state="translated">連動左右控制器設定</target>
+      </trans-unit>
+      <trans-unit id="6537970943285444926" datatype="html">
+        <source>Use the same settings for both controllers. Turn off to tune them separately.</source>
+        <target state="translated">兩隻控制器使用相同設定。關閉後可分別調整。</target>
+      </trans-unit>
+      <trans-unit id="6010076851168091537" datatype="html">
+        <source>Reset all smoothing settings to defaults</source>
+        <target state="translated">將所有平滑化設定重設為預設值</target>
+      </trans-unit>
+      <trans-unit id="4479420034874504334" datatype="html">
+        <source>Filter this device</source>
+        <target state="translated">對此裝置進行濾波</target>
+      </trans-unit>
+      <trans-unit id="3038570152291083324" datatype="html">
+        <source>Smooth position</source>
+        <target state="translated">平滑位置</target>
+      </trans-unit>
+      <trans-unit id="3957780596005550890" datatype="html">
+        <source>Smooth rotation</source>
+        <target state="translated">平滑旋轉</target>
+      </trans-unit>
+      <trans-unit id="5280913135015021885" datatype="html">
+        <source>Headset smoothing is kept conservative on purpose: added head-tracking delay can cause discomfort. Keep cutoffs high.</source>
+        <target state="translated">頭戴裝置的平滑化刻意保持保守：增加頭部追蹤延遲可能造成不適。請讓截止頻率保持較高。</target>
+      </trans-unit>
+      <trans-unit id="8821221480638803282" datatype="html">
+        <source>Advanced settings</source>
+        <target state="translated">進階設定</target>
+      </trans-unit>
+      <trans-unit id="3305947881824327883" datatype="html">
+        <source>Smooth velocity sent to SteamVR</source>
+        <target state="translated">平滑傳送給 SteamVR 的速度</target>
+      </trans-unit>
+      <trans-unit id="8673568004927952184" datatype="html">
+        <source>SteamVR predicts forward using the velocity the driver reports. Smoothing it too prevents the jitter from coming back at the compositor stage. Leave on unless you see odd motion.</source>
+        <target state="translated">SteamVR 會根據驅動程式回報的速度進行預測。同時平滑速度可避免抖動在合成器階段重新出現。除非出現異常動作，否則請保持開啟。</target>
+      </trans-unit>
+      <trans-unit id="5190178363537895234" datatype="html">
+        <source>Settings are not available yet. Start SteamVR once with this driver installed so the driver can publish its defaults.</source>
+        <target state="translated">設定尚無法使用。請在安裝此驅動程式後啟動一次 SteamVR，讓驅動程式發佈其預設值。</target>
+      </trans-unit>
+      <trans-unit id="3500458863157551898" datatype="html">
+        <source>Off</source>
+        <target state="translated">關閉</target>
+      </trans-unit>
+      <trans-unit id="8852203297825120003" datatype="html">
+        <source>Balanced</source>
+        <target state="translated">平衡</target>
+      </trans-unit>
+      <trans-unit id="5537979240619532485" datatype="html">
+        <source>Strong</source>
+        <target state="translated">強力</target>
+      </trans-unit>
+      <trans-unit id="7590013429208346303" datatype="html">
+        <source>Custom</source>
+        <target state="translated">自訂</target>
+      </trans-unit>
+      <trans-unit id="3724792030275679626" datatype="html">
+        <source>Position smoothing (minimum cutoff)</source>
+        <target state="translated">位置平滑（最小截止頻率）</target>
+      </trans-unit>
+      <trans-unit id="2088303917022673452" datatype="html">
+        <source>How strongly position jitter is removed while the device is still or moving slowly. LOWER = steadier but more perceived delay when moving slowly. HIGHER = more responsive but more visible jitter.</source>
+        <target state="translated">裝置靜止或緩慢移動時消除位置抖動的強度。較低 = 更穩定，但緩慢移動時延遲感較明顯。較高 = 反應更靈敏，但抖動更明顯。</target>
+      </trans-unit>
+      <trans-unit id="6400432418876813878" datatype="html">
+        <source>Position speed response (beta)</source>
+        <target state="translated">位置速度響應（beta）</target>
+      </trans-unit>
+      <trans-unit id="2700492154265047643" datatype="html">
+        <source>How quickly the smoothing relaxes once the device moves. HIGHER = fast movements stay crisp with almost no delay, but small jitter can return while moving. LOWER = smoother movement but more lag on fast moves.</source>
+        <target state="translated">裝置開始移動後，平滑效果放寬的速度。較高 = 快速動作幾乎無延遲且俐落，但移動時可能出現輕微抖動。較低 = 動作更平滑，但快速動作時延遲較多。</target>
+      </trans-unit>
+      <trans-unit id="9025535781187735617" datatype="html">
+        <source>Rotation smoothing (minimum cutoff)</source>
+        <target state="translated">旋轉平滑（最小截止頻率）</target>
+      </trans-unit>
+      <trans-unit id="3211849774716800689" datatype="html">
+        <source>Same as position smoothing, but for rotation. Lower values remove angular shake (important for aiming) but add rotational delay. Keep this high for the headset.</source>
+        <target state="translated">與位置平滑相同，但針對旋轉。數值較低可減少角度抖動（對瞄準很重要），但會增加旋轉延遲。頭戴裝置請保持較高。</target>
+      </trans-unit>
+      <trans-unit id="181872729584903343" datatype="html">
+        <source>Rotation speed response (beta)</source>
+        <target state="translated">旋轉速度響應（beta）</target>
+      </trans-unit>
+      <trans-unit id="7382646141419681716" datatype="html">
+        <source>How quickly rotation smoothing relaxes when the device turns. Higher keeps fast turns responsive.</source>
+        <target state="translated">裝置旋轉時旋轉平滑放寬的速度。較高可讓快速轉動保持靈敏。</target>
+      </trans-unit>
+      <trans-unit id="270397828350036670" datatype="html">
+        <source>Outlier rejection strength</source>
+        <target state="translated">異常值剔除強度</target>
+      </trans-unit>
+      <trans-unit id="4753440801558890150" datatype="html">
+        <source>Rejects tracking spikes, where the device jumps away for a moment and comes back. HIGHER = stricter (small spikes are caught, but a genuine very sudden move is held back for a few milliseconds). 0 turns outlier rejection off.</source>
+        <target state="translated">剔除追蹤突波，即裝置瞬間跳離又彈回的情況。較高 = 更嚴格（可攔截小突波，但真正極突然的動作會被延遲數毫秒）。0 表示關閉異常值剔除。</target>
+      </trans-unit>
+      <trans-unit id="3299465704004109744" datatype="html">
+        <source>Tracking-loss prediction</source>
+        <target state="translated">追蹤遺失預測</target>
+      </trans-unit>
+      <trans-unit id="6113879714600705262" datatype="html">
+        <source>When a controller briefly loses tracking (for example while aiming down sights), keep moving it along its last known motion for at most this long. 0 = off. After this time the controller is reported to SteamVR as not fully tracked.</source>
+        <target state="translated">當控制器短暫失去追蹤時（例如瞄準時），最多依最後已知的動作持續移動這麼久。0 = 關閉。超過此時間後，控制器會向 SteamVR 回報為未完全追蹤。</target>
+      </trans-unit>
+      <trans-unit id="6112873880552783791" datatype="html">
+        <source>Reacquisition blend</source>
+        <target state="translated">重新取得過渡</target>
+      </trans-unit>
+      <trans-unit id="7916366156735315666" datatype="html">
+        <source>How long it takes to glide back to the real position after tracking returns or a genuine relocation. Longer = less visible jump, but the virtual device lags the real one for longer.</source>
+        <target state="translated">追蹤恢復或確實重新定位後，平滑回到真實位置所需的時間。較長 = 跳變較不明顯，但虛擬裝置落後真實裝置的時間較久。</target>
+      </trans-unit>
+      <trans-unit id="8523237481618720201" datatype="html">
+        <source>Speed estimator cutoff</source>
+        <target state="translated">速度估計截止頻率</target>
+      </trans-unit>
+      <trans-unit id="2721350260721183508" datatype="html">
+        <source>Smoothing applied to the speed estimate that drives the adaptive filter. Lower = calmer adaptation but slower reaction to the start of a movement.</source>
+        <target state="translated">套用於驅動自適應濾波的速度估計的平滑度。較低 = 適應較平穩，但對動作起始的反應較慢。</target>
+      </trans-unit>
+      <trans-unit id="1261177197675536208" datatype="html">
+        <source>Outlier confirmation time</source>
+        <target state="translated">異常值確認時間</target>
+      </trans-unit>
+      <trans-unit id="3934165204994524771" datatype="html">
+        <source>An apparent jump must stay in its new place at least this long before it is accepted as a real move. Shorter accepts real relocations faster but lets longer glitches through.</source>
+        <target state="translated">看似的跳變必須在新位置停留至少這麼久，才會被視為真正的移動。較短可更快接受真實的重新定位，但較長的異常也會通過。</target>
+      </trans-unit>
+      <trans-unit id="3430655560498646194" datatype="html">
+        <source>Headset</source>
+        <target state="translated">頭戴裝置</target>
+      </trans-unit>
+      <trans-unit id="2569937513419262302" datatype="html">
+        <source>Controllers (left + right)</source>
+        <target state="translated">控制器（左右）</target>
+      </trans-unit>
+      <trans-unit id="1066676182082779753" datatype="html">
+        <source>Left controller</source>
+        <target state="translated">左控制器</target>
+      </trans-unit>
+      <trans-unit id="755065888161914960" datatype="html">
+        <source>Right controller</source>
+        <target state="translated">右控制器</target>
+      </trans-unit>
+      <trans-unit id="5120554875458948164" datatype="html">
+        <source>Scales the smoothing of everything at once. 1 = as configured below, 2 = twice as strong (more delay), 0.5 = half as strong. 0 = no smoothing at all: tracking is passed through completely unmodified, exactly like turning smoothing off. Values between 0 and 0.05 act like 0.05.</source>
+        <target state="translated">一次調整所有平滑化的強度。1 = 依下方設定，2 = 兩倍強度（延遲增加），0.5 = 一半強度。0 = 完全不平滑：追蹤資料完全不經修改直接傳遞，與關閉平滑化完全相同。介於 0 與 0.05 之間的數值視同 0.05。</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

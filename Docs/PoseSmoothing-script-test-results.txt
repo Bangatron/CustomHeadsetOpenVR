@@ -1,0 +1,16 @@
+[1] successful install, then rollback restores driver and settings
+[2] rollback -KeepSettings preserves the current settings.json
+[3] same folder and nested folders are refused, nothing changes
+[4] backup failure aborts before anything is replaced
+[5] a backup that "succeeds" but is incomplete is detected before replacing
+[6] install copy fails -> original restored AND verified, honestly reported
+[7] install copy corrupts a file -> detected by verification, restored
+[8] install fails AND restore fails -> never claims success, prints backup location (exit 2)
+    restore reports success but leaves an incomplete driver:
+[9] rollback refuses a damaged backup and does not touch the installed driver
+[10] rollback restore failure is reported as failure
+[11] SteamVR running and WhatIf
+What if: Performing the operation "Back up, then replace the driver" on target "/tmp/drvtest-bcd56de4/SteamVR/drivers/CustomHeadsetOpenVR".
+[12] driver restored but settings.json cannot be restored -> distinct exit code 3
+
+40 checks, 0 failed

@@ -3,6 +3,8 @@
 #include <vector>
 #include <mutex>
 #include <tuple>
+#include <atomic>
+#include <cstdint>
 
 #if !defined(VENDOR_PIMAX) && !defined(VENDOR_SHIFTALL)
 #define VENDOR_NEUTRAL
@@ -49,6 +51,63 @@ struct StationaryDimmingConfig{
 	double brightenSeconds = 5;
 };
 
+
+// Config for filtering a single tracked device (headset or one controller) in the Pimax SLAM pose pipeline.
+// See Docs/PoseSmoothing.md and Tracking/PoseStabilizer.h for the meaning of the parameters.
+struct PoseSmoothingDeviceConfig{
+	// if this device is filtered when the global poseSmoothing.enable is on
+	bool enable = true;
+	// smooth the position
+	bool filterPosition = true;
+	// smooth the rotation
+	bool filterRotation = true;
+	// One Euro minimum cutoff for position in Hz. Lower is steadier at rest but lags more during slow movement.
+	double positionMinCutoffHz = 4.0;
+	// One Euro speed coefficient for position. Higher removes the lag sooner when moving.
+	double positionBeta = 100.0;
+	// One Euro minimum cutoff for rotation in Hz
+	double rotationMinCutoffHz = 6.0;
+	// One Euro speed coefficient for rotation
+	double rotationBeta = 8.0;
+	// cutoff of the speed estimate in Hz
+	double derivativeCutoffHz = 3.0;
+	// 0 disables outlier rejection, 1 is the strictest
+	double outlierStrength = 0.4;
+	// time in milliseconds an apparent jump has to persist before it is accepted as real movement
+	double outlierPersistMs = 50.0;
+	// maximum time in milliseconds to predict through a short tracking loss. 0 disables prediction.
+	double maxPredictionMs = 0.0;
+	// time in milliseconds to blend back to the real pose after tracking loss or a persistent jump
+	double reacquireBlendMs = 100.0;
+	// also filter the velocities that SteamVR uses for its own pose prediction
+	bool filterVelocity = true;
+};
+
+// Config for stabilizing the pose of the headset and controllers of Pimax SLAM headsets (e.g. Dream Air).
+struct PoseSmoothingConfig{
+	// master switch, when false tracking is passed through completely unmodified
+	bool enable = false;
+	// name of the last selected preset (off, light, balanced, strong, custom). Only used by the GUI.
+	std::string preset = "light";
+	// global strength multiplier. 1 uses the parameters as configured, 2 is twice as strong, 0.5 is half as strong.
+	double intensity = 1.0;
+	// adaptive (One Euro) or fixed (constant cutoff low-pass)
+	std::string mode = "adaptive";
+	// treat a simultaneous identical jump of the headset and controllers as a tracking space change
+	bool commonModeDetection = true;
+	// if the right controller should use the left controller's settings. Only used by the GUI.
+	bool linkControllers = true;
+	PoseSmoothingDeviceConfig hmd = {};
+	PoseSmoothingDeviceConfig leftController = {};
+	PoseSmoothingDeviceConfig rightController = {};
+	PoseSmoothingConfig(){
+		leftController.positionMinCutoffHz = rightController.positionMinCutoffHz = 2.5;
+		leftController.positionBeta = rightController.positionBeta = 60.0;
+		leftController.rotationMinCutoffHz = rightController.rotationMinCutoffHz = 3.0;
+		leftController.rotationBeta = rightController.rotationBeta = 6.0;
+		leftController.outlierStrength = rightController.outlierStrength = 0.5;
+	}
+};
 
 struct CustomShaderConfig{
 	// if shaders should be replaced in the compositor
@@ -710,6 +769,9 @@ public:
 	
 	CustomShaderConfig customShader = {};
 	
+	// stabilization of the headset and controller poses (Pimax SLAM headsets)
+	PoseSmoothingConfig poseSmoothing = {};
+	
 	
 	class LighthouseOverride{
 	public:
@@ -798,6 +860,9 @@ extern Config defaultDriverConfig;
 
 // lock for the config to prevent updates while reading
 extern std::mutex driverConfigLock;
+
+// incremented every time the config is reloaded, lets real-time threads cheaply detect changes without taking the lock
+extern std::atomic<uint32_t> driverConfigGeneration;
 
 // version of the application
 extern std::string driverVersion;

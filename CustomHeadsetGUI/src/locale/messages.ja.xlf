@@ -1694,6 +1694,214 @@
         <source>Vertical field of view of the foveation camera in degrees. This controls how much of the scene is visible in the foveated region. This must match the application settings.</source>
         <target state="translated">注視ポイントレンダリングカメラの垂直視野角（度）。注視領域に表示されるシーンの範囲を制御します。アプリケーションの設定と一致する必要があります。</target>
       </trans-unit>
+      <trans-unit id="941728019875035935" datatype="html">
+        <source>Smoothing</source>
+        <target state="translated">スムージング</target>
+      </trans-unit>
+      <trans-unit id="861236065390358195" datatype="html">
+        <source>Stabilizes the tracking of Pimax SLAM headsets (such as the Dream Air) inside the driver: it calms stationary jitter, ignores single-frame tracking jumps and can bridge very short controller tracking losses. Changes apply immediately, no SteamVR restart needed. Smoothing always adds a little delay: stronger smoothing = steadier but slightly laggier tracking. Every setting can be turned off to return to completely unfiltered tracking.</source>
+        <target state="translated">ドライバー内でPimax SLAMヘッドセット（Dream Airなど）のトラッキングを安定化します。静止時の細かな揺れを抑え、1フレームだけの飛びを無視し、コントローラーの極短時間のトラッキング喪失を補います。変更は即時に反映され、SteamVRの再起動は不要です。スムージングには必ず多少の遅延が伴います。強くするほど安定しますが、わずかに遅れます。すべて無効にすればフィルターなしのトラッキングに戻せます。</target>
+      </trans-unit>
+      <trans-unit id="3437679369074503203" datatype="html">
+        <source>Global</source>
+        <target state="translated">全般</target>
+      </trans-unit>
+      <trans-unit id="6672326111600813062" datatype="html">
+        <source>Enable smoothing</source>
+        <target state="translated">スムージングを有効にする</target>
+      </trans-unit>
+      <trans-unit id="2570605057090011516" datatype="html">
+        <source>Master switch. When off, tracking is passed through completely unmodified.</source>
+        <target state="translated">マスタースイッチ。オフの場合、トラッキングは一切変更されずそのまま渡されます。</target>
+      </trans-unit>
+      <trans-unit id="6333857424161463201" datatype="html">
+        <source>Preset</source>
+        <target state="translated">プリセット</target>
+      </trans-unit>
+      <trans-unit id="8656364830468142685" datatype="html">
+        <source>Light: steadier at rest with almost no added delay. Balanced: noticeably steadier controllers, bridges short tracking losses. Strong: maximum steadiness, more delay. Editing any value switches to Custom. Off disables smoothing.</source>
+        <target state="translated">ライト：静止時が安定し、遅延はほぼ増えません。バランス：コントローラーがより安定し、短いトラッキング喪失を補います。強：最大限安定しますが遅延が増えます。値を編集するとカスタムに切り替わります。オフでスムージングを無効にします。</target>
+      </trans-unit>
+      <trans-unit id="2371969152424922743" datatype="html">
+        <source>Overall intensity</source>
+        <target state="translated">全体の強度</target>
+      </trans-unit>
+      <trans-unit id="5245908408030795344" datatype="html">
+        <source>Filtering mode</source>
+        <target state="translated">フィルターモード</target>
+      </trans-unit>
+      <trans-unit id="7878713052592425172" datatype="html">
+        <source>Adaptive (recommended) smooths strongly at rest and automatically relaxes while moving, so fast moves keep up. Fixed always smooths with the same strength, which is simpler but lags during fast moves.</source>
+        <target state="translated">アダプティブ（推奨）は静止時に強く平滑化し、動いている間は自動で緩めるため、素早い動きにも追従します。固定は常に同じ強さで平滑化します。単純ですが、素早い動きでは遅れが出ます。</target>
+      </trans-unit>
+      <trans-unit id="3881735440369880475" datatype="html">
+        <source>Adaptive (recommended)</source>
+        <target state="translated">アダプティブ（推奨）</target>
+      </trans-unit>
+      <trans-unit id="4108478337308251505" datatype="html">
+        <source>Fixed</source>
+        <target state="translated">固定</target>
+      </trans-unit>
+      <trans-unit id="7414101077978604225" datatype="html">
+        <source>Keep devices in sync after tracking-space changes</source>
+        <target state="translated">トラッキング空間の変化後もデバイス間を同期させる</target>
+      </trans-unit>
+      <trans-unit id="647668784888097193" datatype="html">
+        <source>If the headset and a controller both jump by the same amount at once (tracking relocalization), treat it as the whole play space moving and glide all devices together instead of each one reacting separately.</source>
+        <target state="translated">ヘッドセットとコントローラーが同時に同じ量だけ飛んだ場合（トラッキングの再ローカライズ）、プレイスペース全体が動いたものとみなし、各デバイスが個別に反応する代わりにすべてを一緒に滑らかに移動させます。</target>
+      </trans-unit>
+      <trans-unit id="458743213625442340" datatype="html">
+        <source>Link left and right controller settings</source>
+        <target state="translated">左右コントローラーの設定を連動する</target>
+      </trans-unit>
+      <trans-unit id="6537970943285444926" datatype="html">
+        <source>Use the same settings for both controllers. Turn off to tune them separately.</source>
+        <target state="translated">両方のコントローラーに同じ設定を使用します。個別に調整するにはオフにしてください。</target>
+      </trans-unit>
+      <trans-unit id="6010076851168091537" datatype="html">
+        <source>Reset all smoothing settings to defaults</source>
+        <target state="translated">スムージング設定をすべてデフォルトにリセット</target>
+      </trans-unit>
+      <trans-unit id="4479420034874504334" datatype="html">
+        <source>Filter this device</source>
+        <target state="translated">このデバイスにフィルターを適用</target>
+      </trans-unit>
+      <trans-unit id="3038570152291083324" datatype="html">
+        <source>Smooth position</source>
+        <target state="translated">位置を平滑化</target>
+      </trans-unit>
+      <trans-unit id="3957780596005550890" datatype="html">
+        <source>Smooth rotation</source>
+        <target state="translated">回転を平滑化</target>
+      </trans-unit>
+      <trans-unit id="5280913135015021885" datatype="html">
+        <source>Headset smoothing is kept conservative on purpose: added head-tracking delay can cause discomfort. Keep cutoffs high.</source>
+        <target state="translated">ヘッドセットのスムージングは意図的に控えめにしています。頭部トラッキングの遅延が増えると不快感の原因になります。カットオフは高めに保ってください。</target>
+      </trans-unit>
+      <trans-unit id="8821221480638803282" datatype="html">
+        <source>Advanced settings</source>
+        <target state="translated">詳細設定</target>
+      </trans-unit>
+      <trans-unit id="3305947881824327883" datatype="html">
+        <source>Smooth velocity sent to SteamVR</source>
+        <target state="translated">SteamVRに送る速度も平滑化</target>
+      </trans-unit>
+      <trans-unit id="8673568004927952184" datatype="html">
+        <source>SteamVR predicts forward using the velocity the driver reports. Smoothing it too prevents the jitter from coming back at the compositor stage. Leave on unless you see odd motion.</source>
+        <target state="translated">SteamVRはドライバーが報告する速度を使って先読み予測を行います。速度も平滑化することで、コンポジター段階で揺れが戻るのを防ぎます。動きがおかしい場合以外はオンのままにしてください。</target>
+      </trans-unit>
+      <trans-unit id="5190178363537895234" datatype="html">
+        <source>Settings are not available yet. Start SteamVR once with this driver installed so the driver can publish its defaults.</source>
+        <target state="translated">設定はまだ利用できません。このドライバーをインストールした状態でSteamVRを一度起動し、ドライバーがデフォルト値を公開できるようにしてください。</target>
+      </trans-unit>
+      <trans-unit id="3500458863157551898" datatype="html">
+        <source>Off</source>
+        <target state="translated">オフ</target>
+      </trans-unit>
+      <trans-unit id="8852203297825120003" datatype="html">
+        <source>Balanced</source>
+        <target state="translated">バランス</target>
+      </trans-unit>
+      <trans-unit id="5537979240619532485" datatype="html">
+        <source>Strong</source>
+        <target state="translated">強</target>
+      </trans-unit>
+      <trans-unit id="7590013429208346303" datatype="html">
+        <source>Custom</source>
+        <target state="translated">カスタム</target>
+      </trans-unit>
+      <trans-unit id="3724792030275679626" datatype="html">
+        <source>Position smoothing (minimum cutoff)</source>
+        <target state="translated">位置スムージング（最小カットオフ）</target>
+      </trans-unit>
+      <trans-unit id="2088303917022673452" datatype="html">
+        <source>How strongly position jitter is removed while the device is still or moving slowly. LOWER = steadier but more perceived delay when moving slowly. HIGHER = more responsive but more visible jitter.</source>
+        <target state="translated">デバイスが静止または低速のときに位置の揺れをどれだけ除去するか。低い = より安定しますが、低速移動時の遅れを感じやすくなります。高い = 反応は良くなりますが、揺れが見えやすくなります。</target>
+      </trans-unit>
+      <trans-unit id="6400432418876813878" datatype="html">
+        <source>Position speed response (beta)</source>
+        <target state="translated">位置の速度応答（ベータ）</target>
+      </trans-unit>
+      <trans-unit id="2700492154265047643" datatype="html">
+        <source>How quickly the smoothing relaxes once the device moves. HIGHER = fast movements stay crisp with almost no delay, but small jitter can return while moving. LOWER = smoother movement but more lag on fast moves.</source>
+        <target state="translated">デバイスが動き出したときにスムージングがどれだけ速く緩むか。高い = 素早い動きがほぼ遅れなく鮮明に保たれますが、動作中に細かな揺れが戻ることがあります。低い = 動きは滑らかですが、素早い動きでの遅れが増えます。</target>
+      </trans-unit>
+      <trans-unit id="9025535781187735617" datatype="html">
+        <source>Rotation smoothing (minimum cutoff)</source>
+        <target state="translated">回転スムージング（最小カットオフ）</target>
+      </trans-unit>
+      <trans-unit id="3211849774716800689" datatype="html">
+        <source>Same as position smoothing, but for rotation. Lower values remove angular shake (important for aiming) but add rotational delay. Keep this high for the headset.</source>
+        <target state="translated">位置スムージングと同様ですが、回転用です。値を下げると角度の揺れ（照準で重要）が減りますが、回転の遅れが増えます。ヘッドセットでは高めに保ってください。</target>
+      </trans-unit>
+      <trans-unit id="181872729584903343" datatype="html">
+        <source>Rotation speed response (beta)</source>
+        <target state="translated">回転の速度応答（ベータ）</target>
+      </trans-unit>
+      <trans-unit id="7382646141419681716" datatype="html">
+        <source>How quickly rotation smoothing relaxes when the device turns. Higher keeps fast turns responsive.</source>
+        <target state="translated">デバイスが回転したときに回転スムージングがどれだけ速く緩むか。高いほど素早い回転に追従します。</target>
+      </trans-unit>
+      <trans-unit id="270397828350036670" datatype="html">
+        <source>Outlier rejection strength</source>
+        <target state="translated">外れ値除去の強さ</target>
+      </trans-unit>
+      <trans-unit id="4753440801558890150" datatype="html">
+        <source>Rejects tracking spikes, where the device jumps away for a moment and comes back. HIGHER = stricter (small spikes are caught, but a genuine very sudden move is held back for a few milliseconds). 0 turns outlier rejection off.</source>
+        <target state="translated">デバイスが一瞬飛んで戻ってくるトラッキングのスパイクを除去します。高い = より厳格（小さなスパイクも捕捉しますが、本当に急な動きが数ミリ秒抑えられます）。0で外れ値除去をオフにします。</target>
+      </trans-unit>
+      <trans-unit id="3299465704004109744" datatype="html">
+        <source>Tracking-loss prediction</source>
+        <target state="translated">トラッキング喪失時の予測</target>
+      </trans-unit>
+      <trans-unit id="6113879714600705262" datatype="html">
+        <source>When a controller briefly loses tracking (for example while aiming down sights), keep moving it along its last known motion for at most this long. 0 = off. After this time the controller is reported to SteamVR as not fully tracked.</source>
+        <target state="translated">コントローラーが一時的にトラッキングを失ったとき（例：ADS中）、最後に分かっている動きに沿って最大この時間だけ動かし続けます。0 = オフ。この時間を過ぎると、コントローラーはSteamVRに完全にはトラッキングされていないものとして報告されます。</target>
+      </trans-unit>
+      <trans-unit id="6112873880552783791" datatype="html">
+        <source>Reacquisition blend</source>
+        <target state="translated">再取得ブレンド</target>
+      </trans-unit>
+      <trans-unit id="7916366156735315666" datatype="html">
+        <source>How long it takes to glide back to the real position after tracking returns or a genuine relocation. Longer = less visible jump, but the virtual device lags the real one for longer.</source>
+        <target state="translated">トラッキング復帰後や実際の再配置後に、実際の位置へ滑らかに戻るまでの時間。長い = 飛びが目立ちにくくなりますが、仮想デバイスが実際のデバイスより長く遅れます。</target>
+      </trans-unit>
+      <trans-unit id="8523237481618720201" datatype="html">
+        <source>Speed estimator cutoff</source>
+        <target state="translated">速度推定のカットオフ</target>
+      </trans-unit>
+      <trans-unit id="2721350260721183508" datatype="html">
+        <source>Smoothing applied to the speed estimate that drives the adaptive filter. Lower = calmer adaptation but slower reaction to the start of a movement.</source>
+        <target state="translated">アダプティブフィルターを駆動する速度推定に適用されるスムージング。低い = 適応が落ち着きますが、動き始めへの反応が遅くなります。</target>
+      </trans-unit>
+      <trans-unit id="1261177197675536208" datatype="html">
+        <source>Outlier confirmation time</source>
+        <target state="translated">外れ値の確認時間</target>
+      </trans-unit>
+      <trans-unit id="3934165204994524771" datatype="html">
+        <source>An apparent jump must stay in its new place at least this long before it is accepted as a real move. Shorter accepts real relocations faster but lets longer glitches through.</source>
+        <target state="translated">見かけ上の飛びは、実際の移動として受け入れられるまでに、少なくともこの時間は新しい位置に留まる必要があります。短いと実際の再配置を速く受け入れますが、長めの不具合も通してしまいます。</target>
+      </trans-unit>
+      <trans-unit id="3430655560498646194" datatype="html">
+        <source>Headset</source>
+        <target state="translated">ヘッドセット</target>
+      </trans-unit>
+      <trans-unit id="2569937513419262302" datatype="html">
+        <source>Controllers (left + right)</source>
+        <target state="translated">コントローラー（左右）</target>
+      </trans-unit>
+      <trans-unit id="1066676182082779753" datatype="html">
+        <source>Left controller</source>
+        <target state="translated">左コントローラー</target>
+      </trans-unit>
+      <trans-unit id="755065888161914960" datatype="html">
+        <source>Right controller</source>
+        <target state="translated">右コントローラー</target>
+      </trans-unit>
+      <trans-unit id="5120554875458948164" datatype="html">
+        <source>Scales the smoothing of everything at once. 1 = as configured below, 2 = twice as strong (more delay), 0.5 = half as strong. 0 = no smoothing at all: tracking is passed through completely unmodified, exactly like turning smoothing off. Values between 0 and 0.05 act like 0.05.</source>
+        <target state="translated">すべてのスムージングを一括で増減します。1 = 下の設定どおり、2 = 2倍の強さ（遅延が増加）、0.5 = 半分の強さ。0 = スムージングなし：トラッキングは一切変更されずそのまま渡され、スムージングをオフにした場合とまったく同じになります。0〜0.05の値は0.05として扱われます。</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

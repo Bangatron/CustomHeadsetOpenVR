@@ -214,6 +214,41 @@ void parseBaseHeadsetConfig(json headsetData, Config::BaseHeadsetConfig& headset
 }
 
 // Helper to free override data pointers in a vector of LighthouseOverride
+static void parsePoseSmoothingDevice(json& data, PoseSmoothingDeviceConfig& d){
+	if(!data.is_object()){ return; }
+	if(data["enable"].is_boolean()){ d.enable = data["enable"].get<bool>(); }
+	if(data["filterPosition"].is_boolean()){ d.filterPosition = data["filterPosition"].get<bool>(); }
+	if(data["filterRotation"].is_boolean()){ d.filterRotation = data["filterRotation"].get<bool>(); }
+	if(data["positionMinCutoffHz"].is_number()){ d.positionMinCutoffHz = data["positionMinCutoffHz"].get<double>(); }
+	if(data["positionBeta"].is_number()){ d.positionBeta = data["positionBeta"].get<double>(); }
+	if(data["rotationMinCutoffHz"].is_number()){ d.rotationMinCutoffHz = data["rotationMinCutoffHz"].get<double>(); }
+	if(data["rotationBeta"].is_number()){ d.rotationBeta = data["rotationBeta"].get<double>(); }
+	if(data["derivativeCutoffHz"].is_number()){ d.derivativeCutoffHz = data["derivativeCutoffHz"].get<double>(); }
+	if(data["outlierStrength"].is_number()){ d.outlierStrength = data["outlierStrength"].get<double>(); }
+	if(data["outlierPersistMs"].is_number()){ d.outlierPersistMs = data["outlierPersistMs"].get<double>(); }
+	if(data["maxPredictionMs"].is_number()){ d.maxPredictionMs = data["maxPredictionMs"].get<double>(); }
+	if(data["reacquireBlendMs"].is_number()){ d.reacquireBlendMs = data["reacquireBlendMs"].get<double>(); }
+	if(data["filterVelocity"].is_boolean()){ d.filterVelocity = data["filterVelocity"].get<bool>(); }
+}
+
+static ordered_json poseSmoothingDeviceInfo(const PoseSmoothingDeviceConfig& d){
+	return {
+		{"enable", d.enable},
+		{"filterPosition", d.filterPosition},
+		{"filterRotation", d.filterRotation},
+		{"positionMinCutoffHz", d.positionMinCutoffHz},
+		{"positionBeta", d.positionBeta},
+		{"rotationMinCutoffHz", d.rotationMinCutoffHz},
+		{"rotationBeta", d.rotationBeta},
+		{"derivativeCutoffHz", d.derivativeCutoffHz},
+		{"outlierStrength", d.outlierStrength},
+		{"outlierPersistMs", d.outlierPersistMs},
+		{"maxPredictionMs", d.maxPredictionMs},
+		{"reacquireBlendMs", d.reacquireBlendMs},
+		{"filterVelocity", d.filterVelocity},
+	};
+}
+
 void freeLighthouseOverrides(std::vector<Config::LighthouseOverride>& overrides){
 	for(auto& override : overrides){
 		if(override.overrideData != nullptr){
@@ -494,6 +529,19 @@ void ConfigLoader::ParseConfig(){
 				newConfig.customShader.packedFoveationFoveaTransition = customShaderData["packedFoveationFoveaTransition"].get<double>();
 			}
 		}
+		if(data["poseSmoothing"].is_object()){
+			json& ps = data["poseSmoothing"];
+			PoseSmoothingConfig& psc = newConfig.poseSmoothing;
+			if(ps["enable"].is_boolean()){ psc.enable = ps["enable"].get<bool>(); }
+			if(ps["preset"].is_string()){ psc.preset = ps["preset"].get<std::string>(); }
+			if(ps["intensity"].is_number()){ psc.intensity = ps["intensity"].get<double>(); }
+			if(ps["mode"].is_string()){ psc.mode = ps["mode"].get<std::string>(); }
+			if(ps["commonModeDetection"].is_boolean()){ psc.commonModeDetection = ps["commonModeDetection"].get<bool>(); }
+			if(ps["linkControllers"].is_boolean()){ psc.linkControllers = ps["linkControllers"].get<bool>(); }
+			parsePoseSmoothingDevice(ps["hmd"], psc.hmd);
+			parsePoseSmoothingDevice(ps["leftController"], psc.leftController);
+			parsePoseSmoothingDevice(ps["rightController"], psc.rightController);
+		}
 		if(data["forceTracking"].is_boolean()){
 			newConfig.forceTracking = data["forceTracking"].get<bool>();
 		}
@@ -534,6 +582,7 @@ void ConfigLoader::ParseConfig(){
 			driverConfigOld = driverConfig;
 			driverConfig = newConfig;
 			freeLighthouseOverrides(oldConfig.lighthouseOverrides);
+			driverConfigGeneration++;
 		}
 		// wake the socket server event monitor so it sends the current state events to clients
 		configSocketServer.BroadcastStateEvents();
@@ -768,6 +817,17 @@ void ConfigLoader::WriteInfo(){
 					{"packedFoveationCellPadding", defaultSettings.customShader.packedFoveationCellPadding},
 					{"packedFoveationFoveaPadding", defaultSettings.customShader.packedFoveationFoveaPadding},
 					{"packedFoveationFoveaTransition", defaultSettings.customShader.packedFoveationFoveaTransition},
+				}},
+				{"poseSmoothing", {
+					{"enable", defaultSettings.poseSmoothing.enable},
+					{"preset", defaultSettings.poseSmoothing.preset},
+					{"intensity", defaultSettings.poseSmoothing.intensity},
+					{"mode", defaultSettings.poseSmoothing.mode},
+					{"commonModeDetection", defaultSettings.poseSmoothing.commonModeDetection},
+					{"linkControllers", defaultSettings.poseSmoothing.linkControllers},
+					{"hmd", poseSmoothingDeviceInfo(defaultSettings.poseSmoothing.hmd)},
+					{"leftController", poseSmoothingDeviceInfo(defaultSettings.poseSmoothing.leftController)},
+					{"rightController", poseSmoothingDeviceInfo(defaultSettings.poseSmoothing.rightController)},
 				}},
 				{"forceTracking", defaultSettings.forceTracking},
 				{"forceTrackingHeadsetOnly", defaultSettings.forceTrackingHeadsetOnly},

@@ -1,0 +1,109 @@
+Pose stabilizer synthetic evaluation (sensor noise: 0.5 mm / 0.15 deg, 500 Hz unless noted)
+
+[0. disabled = bit-identical passthrough, NaN / duplicate / sign-flip safety]
+  sign-flip worst error 0.036 deg
+
+[1. stationary HMD with small random noise]
+  position RMS jitter: raw 0.869 mm -> filtered 0.151 mm   (x5.7 reduction)
+  rotation RMS jitter: raw 0.146 deg -> filtered 0.025 deg  (x5.9 reduction)
+  velocity RMS at rest: raw 17.24 mm/s -> filtered 1.58 mm/s
+
+[2/3. stationary controller with small random position and rotation noise]
+  position RMS jitter: raw 0.869 mm -> filtered 0.101 mm   (x8.6 reduction)
+  rotation RMS jitter: raw 0.146 deg -> filtered 0.016 deg  (x9.3 reduction)
+  velocity RMS at rest: raw 17.24 mm/s -> filtered 0.94 mm/s
+
+[4a. single-frame 15 cm position spike (controller, stationary)]
+  spike 15 cm lasting 2 ms: raw error 16.9 cm -> output worst error 0.02 cm (spikes rejected: 1)
+
+[4b. 12 ms (6 frame) 15 cm position spike (controller, stationary)]
+  spike 15 cm lasting 12 ms: raw error 16.9 cm -> output worst error 0.02 cm (spikes rejected: 1)
+
+[4c. single-frame 20 cm position spike during fast motion]
+  spike 20 cm lasting 2 ms during fast motion: raw error 22.4 cm -> output worst error 1.30 cm (spikes rejected: 1)
+
+[4d. single-frame 15 cm position spike (HMD)]
+  spike 15 cm lasting 2 ms: raw error 16.9 cm -> output worst error 0.03 cm (spikes rejected: 1)
+
+[5a. single-frame 30 degree rotation spike (controller)]
+  spike 30 deg lasting 2 ms: raw error 30.0 deg -> output worst error 0.03 deg (spikes rejected: 1)
+
+[5b. 12 ms 30 degree rotation spike (controller)]
+  spike 30 deg lasting 12 ms: raw error 30.0 deg -> output worst error 0.05 deg (spikes rejected: 1)
+
+[5c. single-frame 30 degree rotation spike (HMD)]
+  spike 30 deg lasting 2 ms: raw error 30.0 deg -> output worst error 0.04 deg (spikes rejected: 1)
+
+[6. genuine fast controller movement (no false rejection, bounded lag/overshoot)]
+  peak speed 2.89 m/s; effective lag: position 2.5 ms, rotation 7.5 ms
+  position RMS error vs truth: raw 0.88 mm, filtered 5.96 mm
+  overshoot beyond truth extremum: 0.33 mm
+
+[6b. HMD head-like motion: additional latency]
+  HMD effective added lag: position 7.0 ms, rotation 6.0 ms (peak head turn 308 deg/s)
+
+[7. rapid change of direction]
+  3 m/s reversals: effective lag 4.5 ms, worst error 3.6 cm, overshoot -4.8 mm, false rejections 0
+
+[8. temporary tracking loss 20 ms, prediction ON (60 ms cap) (controller moving 1 m/s)]
+  at end of loss: raw frozen error 2.0 cm, output error 0.8 cm; worst during loss 0.8 cm; worst output step 2.7 mm/tick; predicted for 18 ms
+
+[8. temporary tracking loss 40 ms, prediction ON (60 ms cap) (controller moving 1 m/s)]
+  at end of loss: raw frozen error 4.0 cm, output error 1.7 cm; worst during loss 1.7 cm; worst output step 2.8 mm/tick; predicted for 38 ms
+
+[8. temporary tracking loss 80 ms, prediction ON (60 ms cap) (controller moving 1 m/s)]
+  at end of loss: raw frozen error 8.0 cm, output error 5.4 cm; worst during loss 5.4 cm; worst output step 3.9 mm/tick; predicted for 56 ms
+
+[8. temporary tracking loss 150 ms, prediction ON (60 ms cap) (controller moving 1 m/s)]
+  at end of loss: raw frozen error 15.0 cm, output error 12.4 cm; worst during loss 12.4 cm; worst output step 5.9 mm/tick; predicted for 56 ms
+
+[8. temporary tracking loss 80 ms, prediction OFF (controller moving 1 m/s)]
+  at end of loss: raw frozen error 8.0 cm, output error 8.0 cm; worst during loss 8.0 cm; worst output step 4.6 mm/tick; predicted for 0 ms
+
+[10. persistent new tracking position (genuine relocation of one device)]
+  30 cm persistent move adopted within 142 ms (persist 50 ms + blend 100 ms); largest step 9.01 mm/tick; relocations 1
+
+[11. common-mode tracking-origin change (HMD + both controllers), detection ON]
+  worst HMD->left-controller relative error during/after event: 1.2 mm; final HMD error 0.1 mm; common-mode events 1
+
+[11. common-mode tracking-origin change (HMD + both controllers), detection OFF]
+  worst HMD->left-controller relative error during/after event: 76.3 mm; final HMD error 0.1 mm; common-mode events 0
+  (without detection the devices adopt the new space independently; relative error shown above)
+
+[12. variable sample intervals (1-20 ms, irregular)]
+  stationary, irregular dt: jitter 0.858 mm -> 0.222 mm (x3.9)
+  fast motion, irregular dt: effective lag 2.5 ms, errors flagged: 0
+  fast motion at 60 Hz sampling: effective lag 2.5 ms
+
+[12b. source updating at 90 Hz but polled at 500 Hz (stair-stepped / repeated samples)]
+  false outliers: pos 0/0 rot 0/0; effective lag vs truth 7.0 ms
+  stationary stair-stepped: jitter 0.851 mm -> 0.198 mm (x4.3)
+
+[13. live reconfiguration & device reset]
+
+[14. preset comparison (what the GUI presets deliver on the synthetic data)]
+  preset    | HMD jitter pos/rot (x)     | controller jitter pos/rot (x) | lag ms: HMD pos/rot, controller pos/rot (fast motion)
+  Light     |   5.4x /   4.9x            |   7.1x /   6.3x            | 7.0 / 4.5,  1.5 / 5.0
+  Balanced  |   5.9x /   5.9x            |   9.9x /   8.4x            | 7.5 / 6.0,  2.5 / 7.5
+  Strong    |   7.0x /   7.4x            |  12.1x /  10.2x            | 9.5 / 7.5,  3.5 / 10.0
+
+[9. tracking-validity transitions: independent channels, prediction expiry, reacquisition]
+  A  position lost 40 ms: position error 1.4 cm (garbage input was 2.3 m off), rotation error 1.51 deg (rotation channel unaffected)
+     A  300 ticks after regain: 0.00 mm from the run without any loss
+  B  orientation lost 40 ms: rotation error 2.02 deg (garbage input was 90 deg off), position error 0.42 cm
+     B  300 ticks after regain: 0.00 deg from the run without any loss
+  C  both lost 200 ms: grace 60 ms then beyond-grace flagged; held drift 2.0 cm (bound 2.4 cm); hold stays put: yes
+  C  reacquisition: largest position step 5.9 mm/tick (true motion 1.6 mm/tick), rotation step 0.29 deg/tick
+  D  prediction OFF: lost channel is bit-identical raw passthrough: yes, never reports predicted: yes; glide back from the stale pose, largest step 4.6 mm/tick
+     D2 regain after 2.3 m of garbage: first output is the real pose (|diff| 0.0000 mm), no sweep
+  E  HMD, 200 ms loss: raw passthrough during loss: yes; first output after regain is the real pose (|diff| 0.0000 mm); outliers flagged 0/0
+  F  8 ms flicker every 20 ms for 0.5 s: worst position error 1.1 cm
+     F  worst deviation from the run without flicker: 0.78 cm
+  G  first sample after a 1.2 s gap is within 0.0 cm of the real pose (blended from the last published pose)
+
+[9b. intensity: 0 is exact passthrough, no stale state when re-enabling]
+  intensity 0: bit-identical passthrough over 500 samples: yes
+  0 -> 1 after moving 1.8 m / 120 deg: first filtered output differs from the real pose by 0.000000 m / 0.000000 deg (no stale state)
+  intensity 0.05 still filters lightly: jitter x2.75
+
+177 checks, 0 failed

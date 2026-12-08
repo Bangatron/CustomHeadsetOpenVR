@@ -1,0 +1,877 @@
+#include "PoseStabilizer.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace PoseStab {
+
+static constexpr double kPi = 3.14159265358979323846;
+static constexpr double kDegToRad = kPi / 180.0;
+// Gaps longer than this re-initialize the filter (device was gone, thread stalled, ...).
+static constexpr double kMaxGapSec = 0.5;
+// Longest time over which the motion model is extrapolated for innovation checks.
+static constexpr double kMaxPredictSec = 0.1;
+// The pose source does not deliver independent measurements at the thread rate. Innovation checks
+// therefore assume at least this much time passes between independent measurements.
+static constexpr double kMinEffectiveDt = 0.012;
+// Plausibility bounds of the motion model used for innovation checks.
+static constexpr double kMaxAccel = 80.0;       // m/s^2
+static constexpr double kMaxAngAccel = 60.0;    // rad/s^2
+static constexpr double kMaxSpeed = 30.0;       // m/s, above this a velocity is considered garbage
+static constexpr double kMaxAngSpeed = 40.0;    // rad/s
+// A suspected jump that never becomes consistent is force-accepted after this long.
+static constexpr double kMaxSuspectSec = 0.4;
+// Reacquisition offsets larger than this are not glided (see ReseedPosition / ReseedRotation).
+static constexpr double kMaxBlendDistance = 0.5;           // m
+static constexpr double kMaxBlendAngle = 60.0 * kDegToRad;  // rad
+
+
+// ---------------------------------------------------------------- math
+
+static inline Vec3 Add(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
+static inline Vec3 Sub(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+static inline Vec3 Mul(const Vec3& a, double s) { return {a.x * s, a.y * s, a.z * s}; }
+static inline double Clamp(double v, double lo, double hi) { return v < lo ? lo : (v > hi ? hi : v); }
+static inline bool Finite(double v) { return std::isfinite(v); }
+static inline bool Finite(const Vec3& v) { return Finite(v.x) && Finite(v.y) && Finite(v.z); }
+static inline bool Finite(const Quat& q) { return Finite(q.x) && Finite(q.y) && Finite(q.z) && Finite(q.w); }
+
+double Length(const Vec3& v) { return std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z); }
+double Dot(const Quat& a, const Quat& b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
+
+Quat Normalize(const Quat& q) {
+	const double n = std::sqrt(Dot(q, q));
+	if (!(n > 1e-12) || !Finite(n)) {
+		return Quat{0, 0, 0, 1};
+	}
+	return {q.x / n, q.y / n, q.z / n, q.w / n};
+}
+
+Quat Multiply(const Quat& a, const Quat& b) {
+	return {
+		a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+		a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+		a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+		a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z,
+	};
+}
+
+Quat Conjugate(const Quat& q) { return {-q.x, -q.y, -q.z, q.w}; }
+
+static inline Quat Negate(const Quat& q) { return {-q.x, -q.y, -q.z, -q.w}; }
+
+Vec3 Rotate(const Quat& q, const Vec3& v) {
+	// v' = v + 2w(u x v) + 2 u x (u x v), u = (x,y,z)
+	const Vec3 u{q.x, q.y, q.z};
+	const Vec3 uv{u.y * v.z - u.z * v.y, u.z * v.x - u.x * v.z, u.x * v.y - u.y * v.x};
+	const Vec3 uuv{u.y * uv.z - u.z * uv.y, u.z * uv.x - u.x * uv.z, u.x * uv.y - u.y * uv.x};
+	return {v.x + 2.0 * (q.w * uv.x + uuv.x), v.y + 2.0 * (q.w * uv.y + uuv.y), v.z + 2.0 * (q.w * uv.z + uuv.z)};
+}
+
+Quat FromAxisAngle(const Vec3& axis, double angle) {
+	const double len = Length(axis);
+	if (len < 1e-12) {
+		return Quat{0, 0, 0, 1};
+	}
+	const double s = std::sin(angle * 0.5) / len;
+	return {axis.x * s, axis.y * s, axis.z * s, std::cos(angle * 0.5)};
+}
+
+// Rotation vector (axis * angle) of the shortest rotation represented by q.
+static Vec3 ToRotationVector(Quat q) {
+	if (q.w < 0) {
+		q = Negate(q);
+	}
+	const double vlen = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z);
+	if (vlen < 1e-12) {
+		return {2.0 * q.x, 2.0 * q.y, 2.0 * q.z};
+	}
+	const double angle = 2.0 * std::atan2(vlen, q.w);
+	const double k = angle / vlen;
+	return {q.x * k, q.y * k, q.z * k};
+}
+
+static Quat FromRotationVector(const Vec3& r) {
+	const double angle = Length(r);
+	if (angle < 1e-12) {
+		return Normalize(Quat{r.x * 0.5, r.y * 0.5, r.z * 0.5, 1.0});
+	}
+	return FromAxisAngle(r, angle);
+}
+
+double AngleBetween(const Quat& a, const Quat& b) {
+	const double d = std::fabs(Dot(a, b));
+	return 2.0 * std::acos(Clamp(d, 0.0, 1.0));
+}
+
+Quat Slerp(const Quat& a, Quat b, double t) {
+	double d = Dot(a, b);
+	if (d < 0) {
+		b = Negate(b);
+		d = -d;
+	}
+	if (d > 0.9995) {
+		return Normalize(Quat{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t});
+	}
+	const double theta = std::acos(Clamp(d, -1.0, 1.0));
+	const double s = std::sin(theta);
+	const double wa = std::sin((1.0 - t) * theta) / s;
+	const double wb = std::sin(t * theta) / s;
+	return Normalize(Quat{a.x * wa + b.x * wb, a.y * wa + b.y * wb, a.z * wa + b.z * wb, a.w * wa + b.w * wb});
+}
+
+static inline double Smoothstep(double u) {
+	u = Clamp(u, 0.0, 1.0);
+	return u * u * (3.0 - 2.0 * u);
+}
+
+static inline double Smooth(double v, double lo, double hi) {
+	return Smoothstep((v - lo) / (hi - lo));
+}
+
+// One Euro smoothing factor for cutoff `fc` (Hz) and sample interval `dt`.
+static inline double Alpha(double fc, double dt) {
+	const double tau = 1.0 / (2.0 * kPi * std::max(fc, 1e-6));
+	return dt / (dt + tau);
+}
+
+static Rigid Inverse(const Rigid& r) {
+	const Quat inv = Conjugate(r.rotation);
+	return {inv, Mul(Rotate(inv, r.translation), -1.0)};
+}
+
+// a after b: X -> a(b(X))
+static Rigid Compose(const Rigid& a, const Rigid& b) {
+	return {Normalize(Multiply(a.rotation, b.rotation)), Add(Rotate(a.rotation, b.translation), a.translation)};
+}
+
+static inline Vec3 Apply(const Rigid& r, const Vec3& v) { return Add(Rotate(r.rotation, v), r.translation); }
+
+static inline double EffectiveMinCutoff(const ChannelParams& c, const DeviceParams& d) {
+	return c.minCutoffHz / std::max(0.05, d.intensity);
+}
+
+// Per-channel outlier floor. strength 1 = tight, small = loose.
+static inline double PositionFloor(double strength) { return 0.30 * std::pow(0.1, Clamp(strength, 0.0, 1.0)); }
+static inline double RotationFloor(double strength) { return 40.0 * kDegToRad * std::pow(0.1, Clamp(strength, 0.0, 1.0)); }
+
+// ---------------------------------------------------------------- PoseFilter
+
+PoseFilter::PoseFilter() {
+	Reset();
+}
+
+void PoseFilter::Reset() {
+	initialized = false;
+	lastTime = 0;
+	lastOutput = Output{};
+	havePrevRaw = false;
+	posSuspect = Suspect{};
+	rotSuspect = Suspect{};
+	posLost = rotLost = false;
+	posReacqEnd = rotReacqEnd = 0;
+}
+
+bool PoseFilter::Predict(double t, Predicted& pr) const {
+	if (!initialized) {
+		return false;
+	}
+	const double dt = Clamp(t - accTime, 0.0, kMaxPredictSec);
+	pr.dt = dt;
+	pr.position = Add(accPos, Mul(accVel, dt));
+	pr.rotation = Normalize(Multiply(FromRotationVector(Mul(accAngVel, dt)), accRot));
+	return true;
+}
+
+double PoseFilter::PositionThreshold(const DeviceParams& p, double dt, double speed) const {
+	const double floorV = PositionFloor(p.pos.outlierStrength);
+	const double dtEff = std::max(dt, kMinEffectiveDt);
+	return floorV + 0.3 * speed * dtEff + 0.5 * kMaxAccel * std::pow(std::min(dtEff, 0.04), 2.0);
+}
+
+double PoseFilter::RotationThreshold(const DeviceParams& p, double dt, double angularSpeed) const {
+	const double floorV = RotationFloor(p.rot.outlierStrength);
+	const double dtEff = std::max(dt, kMinEffectiveDt);
+	return floorV + 0.3 * angularSpeed * dtEff + 0.5 * kMaxAngAccel * std::pow(std::min(dtEff, 0.04), 2.0);
+}
+
+bool PoseFilter::ComputeJump(const Sample& s, const DeviceParams& p, Rigid& jumpOut) const {
+	Predicted pr;
+	if (!Predict(s.time, pr) || !s.positionValid || !s.rotationValid) {
+		return false;
+	}
+	const Quat raw = Normalize(s.rotation);
+	const double posInnov = Length(Sub(s.position, pr.position));
+	const double rotInnov = AngleBetween(raw, pr.rotation);
+	const bool posOut = p.pos.outlierStrength > 0 && posInnov > PositionThreshold(p, s.time - accTime, Length(accVel));
+	const bool rotOut = p.rot.outlierStrength > 0 && rotInnov > RotationThreshold(p, s.time - accTime, Length(accAngVel));
+	if (!posOut && !rotOut) {
+		return false;
+	}
+	Quat r = Normalize(Multiply(raw, Conjugate(pr.rotation)));
+	if (r.w < 0) {
+		r = Negate(r);
+	}
+	jumpOut.rotation = r;
+	jumpOut.translation = Sub(s.position, Rotate(r, pr.position));
+	return true;
+}
+
+bool PoseFilter::MatchesJump(const Sample& s, const DeviceParams& p, const Rigid& w) const {
+	Predicted pr;
+	if (!Predict(s.time, pr) || !s.positionValid || !s.rotationValid) {
+		return false;
+	}
+	const Quat raw = Normalize(s.rotation);
+	const double posInnov = Length(Sub(s.position, pr.position));
+	const double rotInnov = AngleBetween(raw, pr.rotation);
+	const bool posOut = posInnov > PositionThreshold(p, s.time - accTime, Length(accVel));
+	const bool rotOut = rotInnov > RotationThreshold(p, s.time - accTime, Length(accAngVel));
+	if (!posOut && !rotOut) {
+		return false;
+	}
+	const Vec3 expectedPos = Apply(w, pr.position);
+	const Quat expectedRot = Normalize(Multiply(w.rotation, pr.rotation));
+	const double tolPos = 0.5 * PositionFloor(p.pos.outlierStrength) + 0.01;
+	const double tolRot = 0.5 * RotationFloor(p.rot.outlierStrength) + 0.02;
+	return Length(Sub(s.position, expectedPos)) <= tolPos && AngleBetween(raw, expectedRot) <= tolRot;
+}
+
+void PoseFilter::Rebase(const Rigid& w) {
+	if (!initialized) {
+		return;
+	}
+	const Quat r = w.rotation;
+	xf = Apply(w, xf);
+	qf = Normalize(Multiply(r, qf));
+	accPos = Apply(w, accPos);
+	accRot = Normalize(Multiply(r, accRot));
+	accVel = Rotate(r, accVel);
+	accAngVel = Rotate(r, accAngVel);
+	dxHat = Rotate(r, dxHat);
+	dwHat = Rotate(r, dwHat);
+	vf = Rotate(r, vf);
+	wf = Rotate(r, wf);
+	posOffsetStart = Rotate(r, posOffsetStart);
+	rotOffsetStart = Normalize(Multiply(Multiply(r, rotOffsetStart), Conjugate(r)));
+	prevRawPos = Apply(w, prevRawPos);
+	prevRawRot = Normalize(Multiply(r, prevRawRot));
+	lastOutput.position = Apply(w, lastOutput.position);
+	lastOutput.rotation = Normalize(Multiply(r, lastOutput.rotation));
+	lastOutput.velocity = Rotate(r, lastOutput.velocity);
+	lastOutput.angularVelocity = Rotate(r, lastOutput.angularVelocity);
+	posAtLoss = Apply(w, posAtLoss);
+	rotAtLoss = Normalize(Multiply(r, rotAtLoss));
+	velAtLoss = Rotate(r, velAtLoss);
+	angVelAtLoss = Rotate(r, angVelAtLoss);
+	holdBasePos = Apply(w, holdBasePos);
+	holdBaseRot = Normalize(Multiply(r, holdBaseRot));
+	holdVel = Rotate(r, holdVel);
+	holdAngVel = Rotate(r, holdAngVel);
+	// A pending jump has been explained by the tracking space move, so it is no longer a suspect.
+	posSuspect.active = false;
+	rotSuspect.active = false;
+}
+
+void PoseFilter::Process(const Sample& sIn, const DeviceParams& p, Output& out) {
+	Sample s = sIn;
+	s.rotation = Normalize(s.rotation);
+
+	// Garbage in -> pass through, don't poison filter state.
+	if (!Finite(s.position) || !Finite(s.rotation) || !Finite(s.time)) {
+		out.position = s.position;
+		out.rotation = s.rotation;
+		out.velocity = s.velocity;
+		out.angularVelocity = s.angularVelocity;
+		return;
+	}
+	if (!Finite(s.velocity) || Length(s.velocity) > kMaxSpeed) {
+		s.velocity = Vec3{};
+		s.hasVelocity = false;
+	}
+	if (!Finite(s.angularVelocity) || Length(s.angularVelocity) > kMaxAngSpeed) {
+		s.angularVelocity = Vec3{};
+		s.hasVelocity = false;
+	}
+
+	if (initialized && s.time <= lastTime + 1e-6) {
+		// Repeated or out-of-order timestamp: no new information. Re-emit the previous output.
+		if (s.time < lastTime - kMaxGapSec) {
+			initialized = false;  // clock jumped backwards a lot
+		} else {
+			out = lastOutput;
+			return;
+		}
+	}
+
+	const bool gap = initialized && (s.time - lastTime) > kMaxGapSec;
+	if (!initialized || gap) {
+		const bool hadOutput = initialized;
+		const Output previous = lastOutput;
+		const double previousTime = lastTime;
+		InitFromSample(s);
+		if (hadOutput) {
+			// Come back from wherever we last were: reseed from the last published pose and converge to the real one.
+			lastTime = previousTime;
+			if (s.positionValid) {
+				ReseedPosition(s, p, previous.position);
+			}
+			if (s.rotationValid) {
+				ReseedRotation(s, p, previous.rotation);
+			}
+			stats.reacquisitions++;
+		}
+		out = BuildOutput(s, p);
+		if (hadOutput) {
+			if (s.positionValid) out.position = Add(xf, PosOffset(s.time));
+			if (s.rotationValid) out.rotation = Normalize(Multiply(RotOffset(s.time), qf));
+		}
+		lastOutput = out;
+		lastTime = s.time;
+		return;
+	}
+
+	const double dt = s.time - lastTime;
+	bool predicted = false;
+	bool posBeyond = false;
+	bool rotBeyond = false;
+
+	Output o = lastOutput;
+	o.predicted = false;
+	o.positionLostBeyondGrace = false;
+	o.rotationLostBeyondGrace = false;
+
+	ProcessPosition(s, p, dt, o, predicted, posBeyond);
+	ProcessRotation(s, p, dt, o, predicted, rotBeyond);
+
+	o.predicted = predicted;
+	o.positionLostBeyondGrace = posBeyond;
+	o.rotationLostBeyondGrace = rotBeyond;
+	out = o;
+	lastOutput = o;
+	lastTime = s.time;
+}
+
+void PoseFilter::InitFromSample(const Sample& s) {
+	initialized = true;
+	xf = s.position;
+	qf = s.rotation;
+	// The speed estimates start from the device velocity, not zero: starting at zero would put the filter in its
+	// slowest (strongest smoothing) state while the device is still moving.
+	dxHat = s.hasVelocity ? s.velocity : Vec3{};
+	dwHat = s.hasVelocity ? s.angularVelocity : Vec3{};
+	vf = dxHat;
+	wf = dwHat;
+	prevRawPos = s.position;
+	prevRawRot = s.rotation;
+	havePrevRaw = true;
+	xfTime = s.time;
+	qfTime = s.time;
+	accTime = s.time;
+	accPos = s.position;
+	accRot = s.rotation;
+	accVel = vf;
+	accAngVel = wf;
+	posSuspect = Suspect{};
+	rotSuspect = Suspect{};
+	posReacqEnd = rotReacqEnd = 0;
+	posLost = !s.positionValid;
+	rotLost = !s.rotationValid;
+	posLostSince = rotLostSince = s.time;
+	posAtLoss = s.position;
+	rotAtLoss = s.rotation;
+	velAtLoss = Vec3{};
+	angVelAtLoss = Vec3{};
+}
+
+Output PoseFilter::BuildOutput(const Sample& s, const DeviceParams& p) const {
+	Output o;
+	o.position = s.position;
+	o.rotation = s.rotation;
+	o.velocity = s.velocity;
+	o.angularVelocity = s.angularVelocity;
+	o.positionLostBeyondGrace = !s.positionValid;
+	o.rotationLostBeyondGrace = !s.rotationValid;
+	(void)p;
+	return o;
+}
+
+Vec3 PoseFilter::PosOffset(double t) const {
+	if (posReacqEnd <= 0 || t >= posReacqEnd) {
+		return Vec3{};
+	}
+	return Mul(posOffsetStart, 1.0 - Smoothstep((t - posReacqStart) / (posReacqEnd - posReacqStart)));
+}
+
+Quat PoseFilter::RotOffset(double t) const {
+	if (rotReacqEnd <= 0 || t >= rotReacqEnd) {
+		return Quat{};
+	}
+	return Slerp(Quat{}, rotOffsetStart, 1.0 - Smoothstep((t - rotReacqStart) / (rotReacqEnd - rotReacqStart)));
+}
+
+// The last published pose is one sample interval old when a reseed happens. Advance it to the current sample time with the
+// published velocity, otherwise every loss/regain cycle would leave one interval of motion behind as fresh lag.
+static inline double ExtrapolationSec(double now, double last) {
+	const double dt = now - last;
+	return (dt > 0.0 && dt <= 0.05) ? dt : 0.0;
+}
+
+void PoseFilter::ReseedPosition(const Sample& s, const DeviceParams& p, const Vec3& previousPublished) {
+	const Vec3 previousOutput = Add(previousPublished, Mul(lastOutput.velocity, ExtrapolationSec(s.time, lastTime)));
+	dxHat = s.hasVelocity ? s.velocity : Vec3{};
+	vf = dxHat;
+	const bool glide = p.blendAfterLoss && p.reacquireBlendSec > 1e-4 && Finite(previousOutput) && Length(Sub(previousOutput, s.position)) <= kMaxBlendDistance;
+	// Gliding across an implausible distance would itself be a visible sweep: restart at the real pose instead.
+	if (glide) {
+		double fcN = EffectiveMinCutoff(p.pos, p);
+		if (!p.fixedMode) {
+			fcN += p.pos.beta * Length(dxHat);
+		}
+		xf = Sub(s.position, Mul(dxHat, p.pos.filter ? 1.0 / (2.0 * kPi * fcN) : 0.0));
+		posOffsetStart = Sub(previousOutput, xf);
+		posReacqStart = s.time;
+		posReacqEnd = s.time + p.reacquireBlendSec;
+	} else {
+		xf = s.position;
+		posReacqEnd = 0;
+	}
+	// Make the first derivative step equal to the device velocity instead of a spurious jump.
+	const double dt = std::max(s.time - lastTime, 1e-4);
+	prevRawPos = Sub(s.position, Mul(dxHat, dt));
+	xfTime = lastTime;
+	posSuspect.active = false;
+}
+
+void PoseFilter::ReseedRotation(const Sample& s, const DeviceParams& p, const Quat& previousPublished) {
+	const Quat previousOutput = Normalize(Multiply(FromRotationVector(Mul(lastOutput.angularVelocity, ExtrapolationSec(s.time, lastTime))), previousPublished));
+	dwHat = s.hasVelocity ? s.angularVelocity : Vec3{};
+	wf = dwHat;
+	const bool glide = p.blendAfterLoss && p.reacquireBlendSec > 1e-4 && Finite(previousOutput) && AngleBetween(previousOutput, s.rotation) <= kMaxBlendAngle;
+	if (glide) {
+		double fcN = EffectiveMinCutoff(p.rot, p);
+		if (!p.fixedMode) {
+			fcN += p.rot.beta * Length(dwHat);
+		}
+		const double tau = p.rot.filter ? 1.0 / (2.0 * kPi * fcN) : 0.0;
+		qf = Normalize(Multiply(FromRotationVector(Mul(dwHat, -tau)), s.rotation));
+		rotOffsetStart = Normalize(Multiply(previousOutput, Conjugate(qf)));
+		rotReacqStart = s.time;
+		rotReacqEnd = s.time + p.reacquireBlendSec;
+	} else {
+		qf = s.rotation;
+		rotReacqEnd = 0;
+	}
+	const double dt = std::max(s.time - lastTime, 1e-4);
+	prevRawRot = Normalize(Multiply(FromRotationVector(Mul(dwHat, -dt)), s.rotation));
+	qfTime = lastTime;
+	rotSuspect.active = false;
+}
+
+void PoseFilter::ProcessPosition(const Sample& s, const DeviceParams& p, double dt, Output& o, bool& predicted, bool& beyondGrace) {
+	const ChannelParams& c = p.pos;
+
+	// ---- tracking loss handling: the invalid input is never fed to the filter
+	if (!s.positionValid) {
+		if (!posLost) {
+			posLost = true;
+			posLostSince = lastTime;  // time of lastOutput, so the first lost sample already advances by one interval
+			posAtLoss = lastOutput.position;
+			velAtLoss = lastOutput.velocity;
+			posSuspect.active = false;
+			if (p.maxPredictionSec > 0) {
+				stats.predictionsStarted++;
+			}
+		}
+		const double lost = s.time - posLostSince;
+		if (p.maxPredictionSec > 0 && lost <= p.maxPredictionSec) {
+			// Constant deceleration to zero velocity at the end of the grace period: bounded drift of v*T/2.
+			const double f = lost * (1.0 - 0.5 * lost / p.maxPredictionSec);
+			o.position = Add(posAtLoss, Mul(velAtLoss, f));
+			o.velocity = Mul(velAtLoss, 1.0 - lost / p.maxPredictionSec);
+			predicted = true;
+		} else if (p.maxPredictionSec > 0) {
+			// Grace expired: stop extrapolating and hold the last bounded prediction (no snap to the stale source pose).
+			// The caller is told so it can apply honest validity semantics.
+			o.position = Add(posAtLoss, Mul(velAtLoss, 0.5 * p.maxPredictionSec));
+			o.velocity = Vec3{};
+			beyondGrace = true;
+		} else {
+			o.position = s.position;
+			o.velocity = s.velocity;
+			beyondGrace = true;
+		}
+		return;
+	}
+
+	bool reseeded = false;
+	if (posLost) {
+		// Tracking is back. Reseed from what was last published and converge to the real pose.
+		posLost = false;
+		ReseedPosition(s, p, lastOutput.position);
+		stats.reacquisitions++;
+		reseeded = true;
+	}
+
+	// ---- innovation based outlier detection (skipped for the sample that ends a loss: there is no trustworthy history)
+	const double floorV = PositionFloor(c.outlierStrength);
+	if (!reseeded) {
+		const double dtAcc = std::max(0.0, s.time - accTime);
+		const Vec3 predPos = Add(accPos, Mul(accVel, std::min(dtAcc, kMaxPredictSec)));
+		const double innov = Length(Sub(s.position, predPos));
+		const bool isOutlier = c.outlierStrength > 0 && innov > PositionThreshold(p, dtAcc, Length(accVel));
+		if (isOutlier) {
+			bool relocation = false;
+			if (!posSuspect.active) {
+				posSuspect.active = true;
+				posSuspect.firstTime = posSuspect.candStart = posSuspect.candLast = s.time;
+				posSuspect.candPos = s.position;
+				posSuspect.candVel = s.velocity;
+				holdBasePos = lastOutput.position;
+				holdVel = lastOutput.velocity;
+				holdStart = s.time;
+			} else {
+				const double dtc = s.time - posSuspect.candLast;
+				const Vec3 candPred = Add(posSuspect.candPos, Mul(posSuspect.candVel, std::min(dtc, kMaxPredictSec)));
+				const double tol = 0.5 * floorV + 0.3 * Length(posSuspect.candVel) * std::max(dtc, kMinEffectiveDt);
+				if (Length(Sub(s.position, candPred)) <= tol) {
+					posSuspect.candPos = s.position;
+					posSuspect.candVel = s.velocity;
+					posSuspect.candLast = s.time;
+					if (s.time - posSuspect.candStart >= p.outlierPersistSec) {
+						relocation = true;
+					}
+				} else {
+					posSuspect.candStart = posSuspect.candLast = s.time;
+					posSuspect.candPos = s.position;
+					posSuspect.candVel = s.velocity;
+				}
+				if (s.time - posSuspect.firstTime > kMaxSuspectSec) {
+					relocation = true;
+				}
+			}
+			if (!relocation) {
+				// Hold on the old trajectory (bounded extrapolation) while the suspect is evaluated.
+				const double e = std::min(s.time - holdStart, p.outlierPersistSec);
+				o.position = Add(holdBasePos, Mul(holdVel, e));
+				o.velocity = holdVel;
+				return;
+			}
+			// Persistent new position: accept it and converge smoothly.
+			ReseedPosition(s, p, lastOutput.position);
+			stats.positionRelocations++;
+			reseeded = true;
+		} else if (posSuspect.active) {
+			// The signal returned to the old trajectory: the earlier deviation was an isolated spike.
+			posSuspect.active = false;
+			stats.positionSpikesRejected++;
+		}
+	}
+
+	// ---- accepted sample: adaptive low-pass
+	const double dtf = std::max(s.time - xfTime, 1e-4);
+	const Vec3 rawDeriv = Mul(Sub(s.position, prevRawPos), 1.0 / dtf);
+	dxHat = Add(dxHat, Mul(Sub(rawDeriv, dxHat), Alpha(c.derivativeCutoffHz, dtf)));
+	const double speed = Length(dxHat);
+
+	double fc = EffectiveMinCutoff(c, p);
+	if (!p.fixedMode) {
+		fc += c.beta * speed;
+	}
+	const double a = Alpha(fc, dtf);
+
+	if (c.filter) {
+		xf = Add(xf, Mul(Sub(s.position, xf), a));
+	} else {
+		xf = s.position;
+	}
+
+	// Velocity handed to SteamVR: low-passed with the same adaptive alpha, and faded out at rest.
+	const Vec3 rawV = s.hasVelocity ? s.velocity : (Length(rawDeriv) < kMaxSpeed ? rawDeriv : dxHat);
+	if (p.filterVelocity && c.filter) {
+		vf = Add(vf, Mul(Sub(rawV, vf), a));
+		o.velocity = Mul(vf, Smooth(speed, 0.004, 0.025));
+	} else {
+		vf = rawV;
+		o.velocity = rawV;
+	}
+
+	// Motion model for the next innovation check.
+	accPos = s.position;
+	accTime = s.time;
+	accVel = s.hasVelocity ? s.velocity : Add(Mul(accVel, 0.5), Mul(rawDeriv, 0.5));
+	if (Length(accVel) > kMaxSpeed) {
+		accVel = Vec3{};
+	}
+	prevRawPos = s.position;
+	xfTime = s.time;
+	(void)dt;
+
+	o.position = Add(xf, PosOffset(s.time));
+}
+
+void PoseFilter::ProcessRotation(const Sample& s, const DeviceParams& p, double dt, Output& o, bool& predicted, bool& beyondGrace) {
+	const ChannelParams& c = p.rot;
+
+	if (!s.rotationValid) {
+		if (!rotLost) {
+			rotLost = true;
+			rotLostSince = lastTime;
+			rotAtLoss = lastOutput.rotation;
+			angVelAtLoss = lastOutput.angularVelocity;
+			rotSuspect.active = false;
+			if (p.maxPredictionSec > 0) {
+				stats.predictionsStarted++;
+			}
+		}
+		const double lost = s.time - rotLostSince;
+		if (p.maxPredictionSec > 0 && lost <= p.maxPredictionSec) {
+			const double f = lost * (1.0 - 0.5 * lost / p.maxPredictionSec);
+			o.rotation = Normalize(Multiply(FromRotationVector(Mul(angVelAtLoss, f)), rotAtLoss));
+			o.angularVelocity = Mul(angVelAtLoss, 1.0 - lost / p.maxPredictionSec);
+			predicted = true;
+		} else if (p.maxPredictionSec > 0) {
+			o.rotation = Normalize(Multiply(FromRotationVector(Mul(angVelAtLoss, 0.5 * p.maxPredictionSec)), rotAtLoss));
+			o.angularVelocity = Vec3{};
+			beyondGrace = true;
+		} else {
+			o.rotation = s.rotation;
+			o.angularVelocity = s.angularVelocity;
+			beyondGrace = true;
+		}
+		return;
+	}
+
+	Quat raw = s.rotation;
+	bool reseeded = false;
+	if (rotLost) {
+		rotLost = false;
+		ReseedRotation(s, p, lastOutput.rotation);
+		stats.reacquisitions++;
+		reseeded = true;
+	}
+
+	const double floorV = RotationFloor(c.outlierStrength);
+	if (!reseeded) {
+		const double dtAcc = std::max(0.0, s.time - accTime);
+		const Quat predRot = Normalize(Multiply(FromRotationVector(Mul(accAngVel, std::min(dtAcc, kMaxPredictSec))), accRot));
+		const double innov = AngleBetween(raw, predRot);
+		const bool isOutlier = c.outlierStrength > 0 && innov > RotationThreshold(p, dtAcc, Length(accAngVel));
+		if (isOutlier) {
+			bool relocation = false;
+			if (!rotSuspect.active) {
+				rotSuspect.active = true;
+				rotSuspect.firstTime = rotSuspect.candStart = rotSuspect.candLast = s.time;
+				rotSuspect.candRot = raw;
+				holdBaseRot = lastOutput.rotation;
+				holdAngVel = lastOutput.angularVelocity;
+				holdStartRot = s.time;
+			} else {
+				const double dtc = s.time - rotSuspect.candLast;
+				const double tol = 0.5 * floorV + 0.3 * Length(s.angularVelocity) * std::max(dtc, kMinEffectiveDt);
+				if (AngleBetween(raw, rotSuspect.candRot) <= tol) {
+					rotSuspect.candRot = raw;
+					rotSuspect.candLast = s.time;
+					if (s.time - rotSuspect.candStart >= p.outlierPersistSec) {
+						relocation = true;
+					}
+				} else {
+					rotSuspect.candStart = rotSuspect.candLast = s.time;
+					rotSuspect.candRot = raw;
+				}
+				if (s.time - rotSuspect.firstTime > kMaxSuspectSec) {
+					relocation = true;
+				}
+			}
+			if (!relocation) {
+				const double e = std::min(s.time - holdStartRot, p.outlierPersistSec);
+				o.rotation = Normalize(Multiply(FromRotationVector(Mul(holdAngVel, e)), holdBaseRot));
+				o.angularVelocity = holdAngVel;
+				return;
+			}
+			ReseedRotation(s, p, lastOutput.rotation);
+			stats.rotationRelocations++;
+			reseeded = true;
+		} else if (rotSuspect.active) {
+			rotSuspect.active = false;
+			stats.rotationSpikesRejected++;
+		}
+	}
+
+	// ---- accepted sample: adaptive low-pass on SO(3)
+	if (Dot(raw, qf) < 0) {
+		raw = Negate(raw);  // quaternion double cover: pick the representation closest to the filter state
+	}
+	const double dtf = std::max(s.time - qfTime, 1e-4);
+	const Vec3 rawDeriv = Mul(ToRotationVector(Multiply(raw, Conjugate(prevRawRot))), 1.0 / dtf);
+	dwHat = Add(dwHat, Mul(Sub(rawDeriv, dwHat), Alpha(c.derivativeCutoffHz, dtf)));
+	const double angSpeed = Length(dwHat);
+
+	double fc = EffectiveMinCutoff(c, p);
+	if (!p.fixedMode) {
+		fc += c.beta * angSpeed;
+	}
+	const double a = Alpha(fc, dtf);
+
+	if (c.filter) {
+		qf = Slerp(qf, raw, a);
+	} else {
+		qf = raw;
+	}
+
+	const Vec3 rawW = s.hasVelocity ? s.angularVelocity : (Length(rawDeriv) < kMaxAngSpeed ? rawDeriv : dwHat);
+	if (p.filterVelocity && c.filter) {
+		wf = Add(wf, Mul(Sub(rawW, wf), a));
+		o.angularVelocity = Mul(wf, Smooth(angSpeed, 0.008, 0.05));
+	} else {
+		wf = rawW;
+		o.angularVelocity = rawW;
+	}
+
+	accRot = raw;
+	accTime = s.time;
+	accAngVel = s.hasVelocity ? s.angularVelocity : Add(Mul(accAngVel, 0.5), Mul(rawDeriv, 0.5));
+	if (Length(accAngVel) > kMaxAngSpeed) {
+		accAngVel = Vec3{};
+	}
+	prevRawRot = raw;
+	qfTime = s.time;
+	(void)dt;
+
+	o.rotation = Normalize(Multiply(RotOffset(s.time), qf));
+}
+
+// ---------------------------------------------------------------- PoseStabilizer
+
+PoseStabilizer::PoseStabilizer() {
+	originStart.rotation = Quat{};
+}
+
+static inline bool DeviceActive(const StabilizerParams& sp, int device) {
+	// intensity <= 0 (or NaN) is defined as "no filtering at all"
+	return sp.enable && sp.device[device].enable && sp.device[device].intensity > 0.0;
+}
+
+void PoseStabilizer::SetParams(const StabilizerParams& newParams) {
+	params = newParams;
+	for (int i = 0; i < DeviceCount; i++) {
+		if (!DeviceActive(params, i)) {
+			filters[i].Reset();
+			prevEnabled[i] = false;
+		}
+	}
+	if (!params.enable) {
+		originBlendActive = false;
+		hmdJumpValid = false;
+	}
+}
+
+void PoseStabilizer::ResetDevice(int device) {
+	if (device >= 0 && device < DeviceCount) {
+		filters[device].Reset();
+		if (device == DeviceHmd) {
+			hmdJumpValid = false;
+		}
+	}
+}
+
+void PoseStabilizer::ResetAll() {
+	for (int i = 0; i < DeviceCount; i++) {
+		filters[i].Reset();
+	}
+	hmdJumpValid = false;
+	originBlendActive = false;
+}
+
+Stats PoseStabilizer::GetStats(int device) const {
+	Stats st = {};
+	if (device >= 0 && device < DeviceCount) {
+		st = filters[device].GetStats();
+		if (device == DeviceHmd) {
+			st.commonModeEvents = commonModeEvents;
+		}
+	}
+	return st;
+}
+
+Rigid PoseStabilizer::CurrentOriginCorrection(double t) {
+	if (!originBlendActive) {
+		return Rigid{};
+	}
+	const double u = (t - originBlendStart) / originBlendDuration;
+	if (u >= 1.0) {
+		originBlendActive = false;
+		return Rigid{};
+	}
+	const double k = 1.0 - Smoothstep(u);
+	Rigid r;
+	r.rotation = Slerp(Quat{}, originStart.rotation, k);
+	r.translation = Mul(originStart.translation, k);
+	return r;
+}
+
+void PoseStabilizer::ApplyOriginCorrection(const Rigid& c, Output& out) const {
+	out.position = Apply(c, out.position);
+	out.rotation = Normalize(Multiply(c.rotation, out.rotation));
+	out.velocity = Rotate(c.rotation, out.velocity);
+	out.angularVelocity = Rotate(c.rotation, out.angularVelocity);
+}
+
+bool PoseStabilizer::Update(int device, const Sample& s, Output& out) {
+	const bool passthrough = device < 0 || device >= DeviceCount || !DeviceActive(params, device);
+	if (passthrough) {
+		out.position = s.position;
+		out.rotation = s.rotation;
+		out.velocity = s.velocity;
+		out.angularVelocity = s.angularVelocity;
+		out.predicted = false;
+		out.positionLostBeyondGrace = !s.positionValid;
+		out.rotationLostBeyondGrace = !s.rotationValid;
+		if (device >= 0 && device < DeviceCount && prevEnabled[device]) {
+			filters[device].Reset();
+			prevEnabled[device] = false;
+		}
+		return false;
+	}
+
+	prevEnabled[device] = true;
+	const DeviceParams& p = params.device[device];
+
+	if (params.commonModeDetection) {
+		if (device == DeviceHmd) {
+			Rigid w;
+			if (filters[DeviceHmd].ComputeJump(s, p, w)) {
+				hmdJump = w;
+				hmdJumpTime = s.time;
+				hmdJumpValid = true;
+			} else {
+				hmdJumpValid = false;
+			}
+		} else if (hmdJumpValid && std::fabs(s.time - hmdJumpTime) < 0.03 && filters[device].MatchesJump(s, p, hmdJump)) {
+			// The HMD and this controller moved by the same rigid transform: the tracking space moved.
+			const Rigid current = CurrentOriginCorrection(s.time);
+			const Rigid winv = Inverse(hmdJump);
+			originStart = Compose(current, winv);
+			originBlendStart = s.time;
+			originBlendDuration = std::max(0.01, p.reacquireBlendSec);
+			originBlendActive = true;
+			for (int i = 0; i < DeviceCount; i++) {
+				filters[i].Rebase(hmdJump);
+			}
+			commonModeEvents++;
+			hmdJumpValid = false;
+		}
+	}
+
+	filters[device].Process(s, p, out);
+
+	if (originBlendActive) {
+		const Rigid c = CurrentOriginCorrection(s.time);
+		if (originBlendActive) {
+			ApplyOriginCorrection(c, out);
+		}
+	}
+	return true;
+}
+
+}  // namespace PoseStab
