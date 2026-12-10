@@ -75,6 +75,9 @@
     <ClInclude Include="src\Tracking\PoseStabilizer.h">
       <Filter>Header Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\Tracking\PoseDiagnostics.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\Helpers\PimaxCommon.h">
       <Filter>Source Files</Filter>
     </ClInclude>
@@ -201,6 +204,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\Tracking\PoseStabilizer.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Tracking\PoseDiagnostics.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\Helpers\PimaxCommon.cpp">

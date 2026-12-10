@@ -1554,9 +1554,9 @@
         <source>Enable Packed Foveation</source>
         <target state="translated">パック型注視ポイントレンダリングを有効にする</target>
       </trans-unit>
-      <trans-unit id="3151479325198440707" datatype="html">
-        <source>Enables packed foveation Which packs a high resolution foveated image into the buffer between the game and SteamVR. This is a custom non-standard foveation format. This requires the application to pack eye tracking data into the scene texture.</source>
-        <target state="translated">パック型注視ポイントレンダリングを有効にします。これは高解像度の注視ポイントレンダリング画像をゲームと SteamVR の間のバッファーにパックします。これはカスタムの非標準の注視ポイントレンダリング形式です。アプリケーションが視線追跡データをシーンテクスチャにパックする必要があります。</target>
+      <trans-unit id="4123926385605644350" datatype="html">
+        <source>Enables packed foveation Which packs a high resolution foveated image into the buffer between the game and SteamVR. This is a custom non-standard foveation format. This requires the application to pack eye tracking data into the scene texture. Click for more information.</source>
+        <target state="new">パック型注視ポイントレンダリングを有効にします。これは高解像度の注視ポイントレンダリング画像をゲームと SteamVR の間のバッファーにパックします。これはカスタムの非標準の注視ポイントレンダリング形式です。アプリケーションが視線追跡データをシーンテクスチャにパックする必要があります。</target>
       </trans-unit>
       <trans-unit id="4492026838977491634" datatype="html">
         <source>Disable for Invalid Data</source>
@@ -1698,29 +1698,13 @@
         <source>Smoothing</source>
         <target state="translated">スムージング</target>
       </trans-unit>
-      <trans-unit id="861236065390358195" datatype="html">
-        <source>Stabilizes the tracking of Pimax SLAM headsets (such as the Dream Air) inside the driver: it calms stationary jitter, ignores single-frame tracking jumps and can bridge very short controller tracking losses. Changes apply immediately, no SteamVR restart needed. Smoothing always adds a little delay: stronger smoothing = steadier but slightly laggier tracking. Every setting can be turned off to return to completely unfiltered tracking.</source>
-        <target state="translated">ドライバー内でPimax SLAMヘッドセット（Dream Airなど）のトラッキングを安定化します。静止時の細かな揺れを抑え、1フレームだけの飛びを無視し、コントローラーの極短時間のトラッキング喪失を補います。変更は即時に反映され、SteamVRの再起動は不要です。スムージングには必ず多少の遅延が伴います。強くするほど安定しますが、わずかに遅れます。すべて無効にすればフィルターなしのトラッキングに戻せます。</target>
-      </trans-unit>
       <trans-unit id="3437679369074503203" datatype="html">
         <source>Global</source>
         <target state="translated">全般</target>
       </trans-unit>
-      <trans-unit id="6672326111600813062" datatype="html">
-        <source>Enable smoothing</source>
-        <target state="translated">スムージングを有効にする</target>
-      </trans-unit>
       <trans-unit id="2570605057090011516" datatype="html">
         <source>Master switch. When off, tracking is passed through completely unmodified.</source>
         <target state="translated">マスタースイッチ。オフの場合、トラッキングは一切変更されずそのまま渡されます。</target>
-      </trans-unit>
-      <trans-unit id="6333857424161463201" datatype="html">
-        <source>Preset</source>
-        <target state="translated">プリセット</target>
-      </trans-unit>
-      <trans-unit id="8656364830468142685" datatype="html">
-        <source>Light: steadier at rest with almost no added delay. Balanced: noticeably steadier controllers, bridges short tracking losses. Strong: maximum steadiness, more delay. Editing any value switches to Custom. Off disables smoothing.</source>
-        <target state="translated">ライト：静止時が安定し、遅延はほぼ増えません。バランス：コントローラーがより安定し、短いトラッキング喪失を補います。強：最大限安定しますが遅延が増えます。値を編集するとカスタムに切り替わります。オフでスムージングを無効にします。</target>
       </trans-unit>
       <trans-unit id="2371969152424922743" datatype="html">
         <source>Overall intensity</source>
@@ -1746,10 +1730,6 @@
         <source>Keep devices in sync after tracking-space changes</source>
         <target state="translated">トラッキング空間の変化後もデバイス間を同期させる</target>
       </trans-unit>
-      <trans-unit id="647668784888097193" datatype="html">
-        <source>If the headset and a controller both jump by the same amount at once (tracking relocalization), treat it as the whole play space moving and glide all devices together instead of each one reacting separately.</source>
-        <target state="translated">ヘッドセットとコントローラーが同時に同じ量だけ飛んだ場合（トラッキングの再ローカライズ）、プレイスペース全体が動いたものとみなし、各デバイスが個別に反応する代わりにすべてを一緒に滑らかに移動させます。</target>
-      </trans-unit>
       <trans-unit id="458743213625442340" datatype="html">
         <source>Link left and right controller settings</source>
         <target state="translated">左右コントローラーの設定を連動する</target>
@@ -1757,14 +1737,6 @@
       <trans-unit id="6537970943285444926" datatype="html">
         <source>Use the same settings for both controllers. Turn off to tune them separately.</source>
         <target state="translated">両方のコントローラーに同じ設定を使用します。個別に調整するにはオフにしてください。</target>
-      </trans-unit>
-      <trans-unit id="6010076851168091537" datatype="html">
-        <source>Reset all smoothing settings to defaults</source>
-        <target state="translated">スムージング設定をすべてデフォルトにリセット</target>
-      </trans-unit>
-      <trans-unit id="4479420034874504334" datatype="html">
-        <source>Filter this device</source>
-        <target state="translated">このデバイスにフィルターを適用</target>
       </trans-unit>
       <trans-unit id="3038570152291083324" datatype="html">
         <source>Smooth position</source>
@@ -1774,10 +1746,6 @@
         <source>Smooth rotation</source>
         <target state="translated">回転を平滑化</target>
       </trans-unit>
-      <trans-unit id="5280913135015021885" datatype="html">
-        <source>Headset smoothing is kept conservative on purpose: added head-tracking delay can cause discomfort. Keep cutoffs high.</source>
-        <target state="translated">ヘッドセットのスムージングは意図的に控えめにしています。頭部トラッキングの遅延が増えると不快感の原因になります。カットオフは高めに保ってください。</target>
-      </trans-unit>
       <trans-unit id="8821221480638803282" datatype="html">
         <source>Advanced settings</source>
         <target state="translated">詳細設定</target>
@@ -1786,10 +1754,6 @@
         <source>Smooth velocity sent to SteamVR</source>
         <target state="translated">SteamVRに送る速度も平滑化</target>
       </trans-unit>
-      <trans-unit id="8673568004927952184" datatype="html">
-        <source>SteamVR predicts forward using the velocity the driver reports. Smoothing it too prevents the jitter from coming back at the compositor stage. Leave on unless you see odd motion.</source>
-        <target state="translated">SteamVRはドライバーが報告する速度を使って先読み予測を行います。速度も平滑化することで、コンポジター段階で揺れが戻るのを防ぎます。動きがおかしい場合以外はオンのままにしてください。</target>
-      </trans-unit>
       <trans-unit id="5190178363537895234" datatype="html">
         <source>Settings are not available yet. Start SteamVR once with this driver installed so the driver can publish its defaults.</source>
         <target state="translated">設定はまだ利用できません。このドライバーをインストールした状態でSteamVRを一度起動し、ドライバーがデフォルト値を公開できるようにしてください。</target>
@@ -1797,10 +1761,6 @@
       <trans-unit id="3500458863157551898" datatype="html">
         <source>Off</source>
         <target state="translated">オフ</target>
-      </trans-unit>
-      <trans-unit id="8852203297825120003" datatype="html">
-        <source>Balanced</source>
-        <target state="translated">バランス</target>
       </trans-unit>
       <trans-unit id="5537979240619532485" datatype="html">
         <source>Strong</source>
@@ -1814,10 +1774,6 @@
         <source>Position smoothing (minimum cutoff)</source>
         <target state="translated">位置スムージング（最小カットオフ）</target>
       </trans-unit>
-      <trans-unit id="2088303917022673452" datatype="html">
-        <source>How strongly position jitter is removed while the device is still or moving slowly. LOWER = steadier but more perceived delay when moving slowly. HIGHER = more responsive but more visible jitter.</source>
-        <target state="translated">デバイスが静止または低速のときに位置の揺れをどれだけ除去するか。低い = より安定しますが、低速移動時の遅れを感じやすくなります。高い = 反応は良くなりますが、揺れが見えやすくなります。</target>
-      </trans-unit>
       <trans-unit id="6400432418876813878" datatype="html">
         <source>Position speed response (beta)</source>
         <target state="translated">位置の速度応答（ベータ）</target>
@@ -1830,10 +1786,6 @@
         <source>Rotation smoothing (minimum cutoff)</source>
         <target state="translated">回転スムージング（最小カットオフ）</target>
       </trans-unit>
-      <trans-unit id="3211849774716800689" datatype="html">
-        <source>Same as position smoothing, but for rotation. Lower values remove angular shake (important for aiming) but add rotational delay. Keep this high for the headset.</source>
-        <target state="translated">位置スムージングと同様ですが、回転用です。値を下げると角度の揺れ（照準で重要）が減りますが、回転の遅れが増えます。ヘッドセットでは高めに保ってください。</target>
-      </trans-unit>
       <trans-unit id="181872729584903343" datatype="html">
         <source>Rotation speed response (beta)</source>
         <target state="translated">回転の速度応答（ベータ）</target>
@@ -1842,29 +1794,13 @@
         <source>How quickly rotation smoothing relaxes when the device turns. Higher keeps fast turns responsive.</source>
         <target state="translated">デバイスが回転したときに回転スムージングがどれだけ速く緩むか。高いほど素早い回転に追従します。</target>
       </trans-unit>
-      <trans-unit id="270397828350036670" datatype="html">
-        <source>Outlier rejection strength</source>
-        <target state="translated">外れ値除去の強さ</target>
-      </trans-unit>
-      <trans-unit id="4753440801558890150" datatype="html">
-        <source>Rejects tracking spikes, where the device jumps away for a moment and comes back. HIGHER = stricter (small spikes are caught, but a genuine very sudden move is held back for a few milliseconds). 0 turns outlier rejection off.</source>
-        <target state="translated">デバイスが一瞬飛んで戻ってくるトラッキングのスパイクを除去します。高い = より厳格（小さなスパイクも捕捉しますが、本当に急な動きが数ミリ秒抑えられます）。0で外れ値除去をオフにします。</target>
-      </trans-unit>
       <trans-unit id="3299465704004109744" datatype="html">
         <source>Tracking-loss prediction</source>
         <target state="translated">トラッキング喪失時の予測</target>
       </trans-unit>
-      <trans-unit id="6113879714600705262" datatype="html">
-        <source>When a controller briefly loses tracking (for example while aiming down sights), keep moving it along its last known motion for at most this long. 0 = off. After this time the controller is reported to SteamVR as not fully tracked.</source>
-        <target state="translated">コントローラーが一時的にトラッキングを失ったとき（例：ADS中）、最後に分かっている動きに沿って最大この時間だけ動かし続けます。0 = オフ。この時間を過ぎると、コントローラーはSteamVRに完全にはトラッキングされていないものとして報告されます。</target>
-      </trans-unit>
       <trans-unit id="6112873880552783791" datatype="html">
         <source>Reacquisition blend</source>
         <target state="translated">再取得ブレンド</target>
-      </trans-unit>
-      <trans-unit id="7916366156735315666" datatype="html">
-        <source>How long it takes to glide back to the real position after tracking returns or a genuine relocation. Longer = less visible jump, but the virtual device lags the real one for longer.</source>
-        <target state="translated">トラッキング復帰後や実際の再配置後に、実際の位置へ滑らかに戻るまでの時間。長い = 飛びが目立ちにくくなりますが、仮想デバイスが実際のデバイスより長く遅れます。</target>
       </trans-unit>
       <trans-unit id="8523237481618720201" datatype="html">
         <source>Speed estimator cutoff</source>
@@ -1873,14 +1809,6 @@
       <trans-unit id="2721350260721183508" datatype="html">
         <source>Smoothing applied to the speed estimate that drives the adaptive filter. Lower = calmer adaptation but slower reaction to the start of a movement.</source>
         <target state="translated">アダプティブフィルターを駆動する速度推定に適用されるスムージング。低い = 適応が落ち着きますが、動き始めへの反応が遅くなります。</target>
-      </trans-unit>
-      <trans-unit id="1261177197675536208" datatype="html">
-        <source>Outlier confirmation time</source>
-        <target state="translated">外れ値の確認時間</target>
-      </trans-unit>
-      <trans-unit id="3934165204994524771" datatype="html">
-        <source>An apparent jump must stay in its new place at least this long before it is accepted as a real move. Shorter accepts real relocations faster but lets longer glitches through.</source>
-        <target state="translated">見かけ上の飛びは、実際の移動として受け入れられるまでに、少なくともこの時間は新しい位置に留まる必要があります。短いと実際の再配置を速く受け入れますが、長めの不具合も通してしまいます。</target>
       </trans-unit>
       <trans-unit id="3430655560498646194" datatype="html">
         <source>Headset</source>
@@ -1898,9 +1826,201 @@
         <source>Right controller</source>
         <target state="translated">右コントローラー</target>
       </trans-unit>
-      <trans-unit id="5120554875458948164" datatype="html">
-        <source>Scales the smoothing of everything at once. 1 = as configured below, 2 = twice as strong (more delay), 0.5 = half as strong. 0 = no smoothing at all: tracking is passed through completely unmodified, exactly like turning smoothing off. Values between 0 and 0.05 act like 0.05.</source>
-        <target state="translated">すべてのスムージングを一括で増減します。1 = 下の設定どおり、2 = 2倍の強さ（遅延が増加）、0.5 = 半分の強さ。0 = スムージングなし：トラッキングは一切変更されずそのまま渡され、スムージングをオフにした場合とまったく同じになります。0〜0.05の値は0.05として扱われます。</target>
+      <trans-unit id="1131299079807508398" datatype="html">
+        <source>Scales the smoothing of everything at once. 1 = as configured below, 2 = twice as strong (more delay), 0.5 = half as strong. 0 = no processing at all: tracking is passed through completely unmodified, exactly like turning stabilization off. Values between 0 and 0.05 act like 0.05.</source>
+        <target state="translated">すべてのスムージングを一括で増減します。1 = 下の設定どおり、2 = 2倍の強さ（遅延が増加）、0.5 = 半分の強さ。0 = 処理なし：トラッキングは一切変更されずそのまま渡され、安定化をオフにした場合とまったく同じです。0〜0.05の値は0.05として扱われます。</target>
+      </trans-unit>
+      <trans-unit id="7128496297588789172" datatype="html">
+        <source>Drag to Scroll</source>
+        <target state="new">Drag to Scroll</target>
+      </trans-unit>
+      <trans-unit id="652282499318920480" datatype="html">
+        <source>Allows clicking and holding the mouse button and dragging to scroll the page, similar to touch scrolling. Clicks on inputs, buttons, and other interactive elements are not affected.</source>
+        <target state="new">Allows clicking and holding the mouse button and dragging to scroll the page, similar to touch scrolling. Clicks on inputs, buttons, and other interactive elements are not affected.</target>
+      </trans-unit>
+      <trans-unit id="8514608605762525193" datatype="html">
+        <source>Improves the tracking of Pimax SLAM headsets such as the Dream Air. Changes apply immediately, no SteamVR restart needed. Everything can be switched off to get completely unmodified tracking.</source>
+        <target state="translated">Dream AirなどのPimax SLAMヘッドセットのトラッキングを改善します。変更は即時に反映され、SteamVRの再起動は不要です。すべてオフにすれば、トラッキングを一切変更しない状態に戻せます。</target>
+      </trans-unit>
+      <trans-unit id="680733337076500608" datatype="html">
+        <source>Enable tracking stabilization</source>
+        <target state="translated">トラッキング安定化を有効にする</target>
+      </trans-unit>
+      <trans-unit id="4915431133669985304" datatype="html">
+        <source>Profile</source>
+        <target state="translated">プロファイル</target>
+      </trans-unit>
+      <trans-unit id="933885948506119215" datatype="html">
+        <source>Dream Air: the recommended starting point. Headset spike rejection plus balanced controller steadiness. Responsive: least controller smoothing. Steady: strongest controller smoothing, a little more delay. Changing any detail below switches to Custom.</source>
+        <target state="translated">Dream Air：推奨の開始点です。ヘッドセットのスパイク除去と、バランスの取れたコントローラー安定化。レスポンシブ：コントローラーのスムージングが最小。安定：スムージングが最大で、遅延がやや増えます。下の項目を変更するとカスタムに切り替わります。</target>
+      </trans-unit>
+      <trans-unit id="6746811408531364326" datatype="html">
+        <source>Dream Air (recommended)</source>
+        <target state="translated">Dream Air（推奨）</target>
+      </trans-unit>
+      <trans-unit id="7654526990601383686" datatype="html">
+        <source>Responsive</source>
+        <target state="translated">レスポンシブ</target>
+      </trans-unit>
+      <trans-unit id="6413870007145621813" datatype="html">
+        <source>Steady</source>
+        <target state="translated">安定</target>
+      </trans-unit>
+      <trans-unit id="2686853938207872826" datatype="html">
+        <source>Reject headset tracking spikes</source>
+        <target state="translated">ヘッドセットのトラッキングスパイクを除去</target>
+      </trans-unit>
+      <trans-unit id="632818536550845177" datatype="html">
+        <source>Ignores brief, physically impossible position or rotation jumps of the headset (for example a sudden 10 cm sideways jump that returns a moment later). Your normal head movement is never smoothed and gets no added delay.</source>
+        <target state="translated">ヘッドセットの位置や回転が一瞬だけ物理的にありえない飛び方をした場合（例：横に10 cm突然ずれてすぐ戻る）それを無視します。通常の頭の動きは平滑化されず、遅延も加わりません。</target>
+      </trans-unit>
+      <trans-unit id="7849705489324959252" datatype="html">
+        <source>Spike rejection sensitivity</source>
+        <target state="translated">スパイク除去の感度</target>
+      </trans-unit>
+      <trans-unit id="3712834538976966513" datatype="html">
+        <source>Higher sensitivity rejects smaller jumps but is more likely to hold back a genuine very sudden movement for a moment. Normal is meant for jumps of about 10 cm.</source>
+        <target state="translated">感度を上げるとより小さな飛びも除去しますが、本当に非常に急な動きを一瞬抑えてしまう可能性が高くなります。「標準」は約10 cmの飛びを想定しています。</target>
+      </trans-unit>
+      <trans-unit id="802458941707537739" datatype="html">
+        <source>Low</source>
+        <target state="translated">低</target>
+      </trans-unit>
+      <trans-unit id="7768933659504857065" datatype="html">
+        <source>Normal (recommended)</source>
+        <target state="translated">標準（推奨）</target>
+      </trans-unit>
+      <trans-unit id="8063651736083474594" datatype="html">
+        <source>High</source>
+        <target state="translated">高</target>
+      </trans-unit>
+      <trans-unit id="4179199803433993344" datatype="html">
+        <source>Controllers</source>
+        <target state="translated">コントローラー</target>
+      </trans-unit>
+      <trans-unit id="7195302124312964841" datatype="html">
+        <source>Controller steadiness</source>
+        <target state="translated">コントローラーの安定度</target>
+      </trans-unit>
+      <trans-unit id="9096024263961630370" datatype="html">
+        <source>How strongly small controller shake is smoothed. Light keeps the controllers as responsive as possible, Strong gives the steadiest aim but adds a little delay. Smoothing relaxes automatically while you move quickly.</source>
+        <target state="translated">コントローラーの小さな揺れをどれだけ平滑化するか。「弱」はできるだけ高い応答性を保ち、「強」は最も安定した照準が得られますが、わずかに遅延が増えます。素早く動かすと平滑化は自動的に緩みます。</target>
+      </trans-unit>
+      <trans-unit id="628276971897584928" datatype="html">
+        <source>Medium (recommended)</source>
+        <target state="translated">中（推奨）</target>
+      </trans-unit>
+      <trans-unit id="1087096354236766248" datatype="html">
+        <source>Reject controller tracking glitches</source>
+        <target state="translated">コントローラーのトラッキング不具合を除去</target>
+      </trans-unit>
+      <trans-unit id="7799700690389100389" datatype="html">
+        <source>Ignores brief controller jumps that are too fast to be real movement (the sudden zipping of a controller). Works together with the steadiness setting.</source>
+        <target state="translated">実際の動きとしては速すぎる、コントローラーの一瞬の飛び（コントローラーが突然ビュンと動く現象）を無視します。安定度の設定と連動して動作します。</target>
+      </trans-unit>
+      <trans-unit id="6662780688919416286" datatype="html">
+        <source>If the headset and a controller both jump by the same amount at once, they are held together. If it was a brief glitch it is discarded for all of them; if it persists it is accepted by all of them at the same moment.</source>
+        <target state="translated">ヘッドセットとコントローラーが同時に同じ量だけ飛んだ場合、それらはまとめて保留されます。一瞬の不具合であればすべてで破棄され、持続する場合はすべてが同時に受け入れます。</target>
+      </trans-unit>
+      <trans-unit id="3941206883217456671" datatype="html">
+        <source>Process this device</source>
+        <target state="translated">このデバイスを処理する</target>
+      </trans-unit>
+      <trans-unit id="5830563804076599397" datatype="html">
+        <source>Continuous low-pass filtering of the position. Off = the position is passed through unmodified (spike rejection still works). The headset has this off by default.</source>
+        <target state="translated">位置の連続的なローパスフィルター。オフ = 位置は変更されずそのまま渡されます（スパイク除去は引き続き機能します）。ヘッドセットではデフォルトでオフです。</target>
+      </trans-unit>
+      <trans-unit id="7084004103423730844" datatype="html">
+        <source>Continuous low-pass filtering of the rotation. Off = the rotation is passed through unmodified (spike rejection still works). The headset has this off by default.</source>
+        <target state="translated">回転の連続的なローパスフィルター。オフ = 回転は変更されずそのまま渡されます（スパイク除去は引き続き機能します）。ヘッドセットではデフォルトでオフです。</target>
+      </trans-unit>
+      <trans-unit id="7802501786347263476" datatype="html">
+        <source>SteamVR predicts forward using the velocity the driver reports. Smoothing it too prevents the jitter from coming back at the compositor stage. Only applies while the position or rotation is being smoothed.</source>
+        <target state="translated">SteamVRはドライバーが報告する速度を使って先読み予測を行います。速度も平滑化することで、コンポジター段階で揺れが戻るのを防ぎます。位置または回転を平滑化している間のみ適用されます。</target>
+      </trans-unit>
+      <trans-unit id="7976714104464631227" datatype="html">
+        <source>Validate velocity against movement</source>
+        <target state="translated">速度を実際の動きと照合する</target>
+      </trans-unit>
+      <trans-unit id="7044882285547938272" datatype="html">
+        <source>SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead.</source>
+        <target state="translated">SteamVRはドライバーが報告する速度ですべてのポーズを外挿するため、誤った速度はデバイスが先に飛ぶ原因になります。報告された速度がポーズの実際の動きと大きく食い違う場合は、動きから求めた速度を代わりに使用します。</target>
+      </trans-unit>
+      <trans-unit id="2091674896284904671" datatype="html">
+        <source>Diagnostics</source>
+        <target state="translated">診断</target>
+      </trans-unit>
+      <trans-unit id="5261302281964566993" datatype="html">
+        <source>When something odd happens (a tracking jump, tracking loss, a velocity glitch) the driver saves the last fraction of a second around it, raw tracking data next to what was published to SteamVR, into the &quot;diagnostics&quot; folder next to settings.json. Nothing is written continuously. It also works with stabilization switched off, which gives a baseline of the raw tracking.</source>
+        <target state="translated">異常が発生すると（トラッキングの飛び、トラッキング喪失、速度の不具合）、ドライバーはその前後ごく短い間の生のトラッキングデータとSteamVRに公開した内容を、settings.jsonと同じ場所の「diagnostics」フォルダーに保存します。常時書き込みは行いません。安定化をオフにしても動作するため、生のトラッキングの基準データも取得できます。</target>
+      </trans-unit>
+      <trans-unit id="8587076885212350678" datatype="html">
+        <source>Capture tracking anomalies</source>
+        <target state="translated">トラッキング異常を記録する</target>
+      </trans-unit>
+      <trans-unit id="2957105908338660080" datatype="html">
+        <source>Maximum captures per session</source>
+        <target state="translated">セッションあたりの最大記録数</target>
+      </trans-unit>
+      <trans-unit id="7875545612191367853" datatype="html">
+        <source>Data kept before / after an anomaly</source>
+        <target state="translated">異常の前後に保持するデータ</target>
+      </trans-unit>
+      <trans-unit id="5715687442971678553" datatype="html">
+        <source>Reset all stabilization settings to defaults</source>
+        <target state="translated">安定化の設定をすべてデフォルトにリセット</target>
+      </trans-unit>
+      <trans-unit id="508136376993861854" datatype="html">
+        <source>Position spike rejection is off.</source>
+        <target state="translated">位置のスパイク除去はオフです。</target>
+      </trans-unit>
+      <trans-unit id="2436682207151582507" datatype="html">
+        <source>Position jumps above about <x id="cm" equiv-text="cm"/> cm are not accepted immediately. Rotation spike rejection is off.</source>
+        <target state="translated">約<x id="cm" equiv-text="cm"/> cmを超える位置の飛びはすぐには受け入れられません。回転のスパイク除去はオフです。</target>
+      </trans-unit>
+      <trans-unit id="8049741452604933865" datatype="html">
+        <source>Position jumps above about <x id="cm" equiv-text="cm"/> cm and rotation jumps above about <x id="deg" equiv-text="deg"/>° are not accepted immediately.</source>
+        <target state="translated">約<x id="cm" equiv-text="cm"/> cmを超える位置の飛びと、約<x id="deg" equiv-text="deg"/>°を超える回転の飛びはすぐには受け入れられません。</target>
+      </trans-unit>
+      <trans-unit id="1944561018344663090" datatype="html">
+        <source>How strongly position jitter is removed while the device is still or moving slowly. LOWER = steadier but more perceived delay when moving slowly. HIGHER = more responsive but more visible jitter. Only used while &quot;Smooth position&quot; is on.</source>
+        <target state="translated">デバイスが静止または低速のときに位置の揺れをどれだけ除去するか。低い = より安定しますが、低速移動時の遅れを感じやすくなります。高い = 反応は良くなりますが、揺れが見えやすくなります。「位置を平滑化」がオンのときのみ使用されます。</target>
+      </trans-unit>
+      <trans-unit id="7916128662065079962" datatype="html">
+        <source>Same as position smoothing, but for rotation. Lower values remove angular shake (important for aiming) but add rotational delay. Only used while &quot;Smooth rotation&quot; is on.</source>
+        <target state="translated">位置スムージングと同様ですが、回転用です。値を下げると角度の揺れ（照準で重要）が減りますが、回転の遅れが増えます。「回転を平滑化」がオンのときのみ使用されます。</target>
+      </trans-unit>
+      <trans-unit id="3368462331259963498" datatype="html">
+        <source>Position spike rejection strength</source>
+        <target state="translated">位置スパイク除去の強さ</target>
+      </trans-unit>
+      <trans-unit id="2054018482819204554" datatype="html">
+        <source>Rejects position spikes, where the device jumps away for a moment and comes back. HIGHER = stricter. A jump larger than 30 cm × 0.1^strength (0.8 = 4.8 cm, 0.7 = 6 cm, 0.4 = 12 cm) is held back until it proves to be real. 0 turns it off. This works even when smoothing is off.</source>
+        <target state="translated">デバイスが一瞬飛んで戻ってくる位置のスパイクを除去します。高い = より厳格。30 cm × 0.1^強さ（0.8 = 4.8 cm、0.7 = 6 cm、0.4 = 12 cm）を超える飛びは、実際の動きと確認されるまで保留されます。0でオフ。スムージングがオフでも機能します。</target>
+      </trans-unit>
+      <trans-unit id="4586969521747056379" datatype="html">
+        <source>Rotation spike rejection strength (−1 = same as position)</source>
+        <target state="translated">回転スパイク除去の強さ（−1 = 位置と同じ）</target>
+      </trans-unit>
+      <trans-unit id="966407422398355655" datatype="html">
+        <source>Same for rotation: a jump larger than 40° × 0.1^strength (0.7 = 8°) is held back until it proves to be real. −1 uses the position setting, 0 turns it off.</source>
+        <target state="translated">回転も同様です。40° × 0.1^強さ（0.7 = 8°）を超える飛びは、実際の動きと確認されるまで保留されます。−1は位置の設定を使用し、0でオフになります。</target>
+      </trans-unit>
+      <trans-unit id="1050989451301141004" datatype="html">
+        <source>When a controller briefly loses tracking, keep moving it along its last known motion for at most this long. 0 = off (recommended until it has been verified that the Dream Air reports tracking loss). After this time the controller is reported to SteamVR as not fully tracked.</source>
+        <target state="translated">コントローラーが一時的にトラッキングを失ったとき、最後に分かっている動きに沿って最大この時間だけ動かし続けます。0 = オフ（Dream Airがトラッキング喪失を報告することが確認されるまでは推奨）。この時間を過ぎると、コントローラーはSteamVRに完全にはトラッキングされていないものとして報告されます。</target>
+      </trans-unit>
+      <trans-unit id="5127233329752703573" datatype="html">
+        <source>How long it takes to glide back to the real position after tracking returns or a genuine relocation. Larger jumps are never glided, they are adopted in one step. The headset never glides.</source>
+        <target state="translated">トラッキング復帰後や実際の再配置後に、実際の位置へ滑らかに戻るまでの時間。大きな飛びは滑らかに移動せず、一度に採用されます。ヘッドセットは滑らかに移動しません。</target>
+      </trans-unit>
+      <trans-unit id="5290680574156571016" datatype="html">
+        <source>Spike confirmation time</source>
+        <target state="translated">スパイクの確認時間</target>
+      </trans-unit>
+      <trans-unit id="8771539548681477401" datatype="html">
+        <source>A jump must stay in its new place at least this long before it is accepted as a real move. Longer rejects longer glitches but delays genuine relocations. Rejected spikes are logged with their duration in the diagnostics.</source>
+        <target state="translated">飛びは、実際の移動として受け入れられるまでに、少なくともこの時間は新しい位置に留まる必要があります。長くすると長めの不具合も除去できますが、実際の再配置が遅れます。除去されたスパイクは継続時間とともに診断に記録されます。</target>
       </trans-unit>
     </body>
   </file>

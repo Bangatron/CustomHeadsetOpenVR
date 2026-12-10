@@ -8,6 +8,8 @@
 #include "../Helpers/MiscHelper.h"
 #include "../Helpers/vr_blockqueue.h"
 #include "../Tracking/PoseStabilizer.h"
+#include "../Tracking/PoseDiagnostics.h"
+#include "../Config/ConfigLoader.h"
 
 #include <DirectXMath.h>
 #include <filesystem>
@@ -27,6 +29,9 @@ static constexpr uint64_t k_UniverseId = 30;
 // Config changes are detected through an atomic generation counter and copied once into plain-old-data parameters.
 // ---------------------------------------------------------------------------------------------------------------------
 static PoseStab::PoseStabilizer s_poseStabilizer;
+// Event-triggered diagnostics (see Tracking/PoseDiagnostics.h). Written only from the tracking thread.
+static PoseDiag::Diagnostics s_poseDiagnostics;
+static bool s_poseDiagnosticsStarted = false;
 static uint32_t s_poseStabilizerGeneration = UINT32_MAX;
 // Whether pvrStatus_PositionTracked has ever been observed for a device. Until it has, position validity follows
 // orientation validity, so a device that never reports the flag is never treated as having lost position tracking.
@@ -50,15 +55,19 @@ static PoseStab::DeviceParams ToStabilizerDeviceParams(const PoseSmoothingDevice
 	p.rot.minCutoffHz = ClampD(d.rotationMinCutoffHz, 0.05, 1000.0);
 	p.rot.beta = ClampD(d.rotationBeta, 0.0, 10000.0);
 	p.rot.derivativeCutoffHz = p.pos.derivativeCutoffHz;
-	p.rot.outlierStrength = p.pos.outlierStrength;
+	p.rot.outlierStrength = d.rotationOutlierStrength >= 0.0 ? ClampD(d.rotationOutlierStrength, 0.0, 1.0) : p.pos.outlierStrength;
 	p.maxPredictionSec = allowPrediction ? ClampD(d.maxPredictionMs, 0.0, 250.0) / 1000.0 : 0.0;
 	p.reacquireBlendSec = ClampD(d.reacquireBlendMs, 0.0, 2000.0) / 1000.0;
 	p.outlierPersistSec = ClampD(d.outlierPersistMs, 10.0, 500.0) / 1000.0;
 	p.intensity = ClampD(g.intensity, 0.0, 2.0);
 	p.fixedMode = g.mode == "fixed";
 	p.filterVelocity = d.filterVelocity;
+	p.validateVelocity = d.validateVelocity;
 	// Only controllers glide back after a tracking loss. The headset restarts at the real pose like the original driver.
 	p.blendAfterLoss = allowPrediction;
+	// A head cannot accelerate like a hand; this keeps a transient headset jump recognisable for its whole confirmation time.
+	p.maxAcceleration = allowPrediction ? 80.0 : 20.0;
+	p.maxAngularAcceleration = allowPrediction ? 60.0 : 30.0;
 	return p;
 }
 
@@ -69,9 +78,14 @@ static void RefreshPoseStabilizerConfig() {
 		return;
 	}
 	PoseStab::StabilizerParams params;
+	PoseDiag::Config diagConfig;
 	{
 		std::lock_guard<std::mutex> lock(driverConfigLock);
 		const PoseSmoothingConfig& c = driverConfig.poseSmoothing;
+		diagConfig.enable = c.diagnostics.enable;
+		diagConfig.maxEvents = c.diagnostics.maxEvents;
+		diagConfig.preSec = ClampD(c.diagnostics.preMs, 0.0, 1000.0) / 1000.0;
+		diagConfig.postSec = ClampD(c.diagnostics.postMs, 0.0, 1000.0) / 1000.0;
 		params.enable = c.enable;
 		params.commonModeDetection = c.commonModeDetection;
 		// Prediction through tracking loss is only offered for controllers. A headset that lost orientation tracking
@@ -81,28 +95,23 @@ static void RefreshPoseStabilizerConfig() {
 		params.device[PoseStab::DeviceRightController] = ToStabilizerDeviceParams(c.rightController, c, true);
 	}
 	s_poseStabilizer.SetParams(params);
+	s_poseDiagnostics.Configure(diagConfig);
 	s_poseStabilizerGeneration = generation;
 	DriverLog("Pose smoothing %s (applied on the tracking thread)", params.enable ? "enabled" : "disabled");
 }
-
-// Per-device diagnostics, written to the driver log. They exist so that the behaviour of the PVR status flags can be
-// checked on real hardware (see Docs/PoseSmoothing.md section 4).
-struct PoseStabilizerDiagnostics {
-	uint64_t samples = 0;
-	uint64_t orientationClear = 0;
-	uint64_t positionClearWhileOrientationTracked = 0;
-	bool positionFlagLogged = false;
-};
-static PoseStabilizerDiagnostics s_poseDiag[PoseStab::DeviceCount];
 
 static void ResetPoseStabilizerOnTrackingStart() {
 	s_poseStabilizer.ResetAll();
 	for (int i = 0; i < PoseStab::DeviceCount; i++) {
 		s_positionFlagSeen[i] = false;
 		s_poseStabilizerResetRequested[i] = false;
-		s_poseDiag[i] = PoseStabilizerDiagnostics();
 	}
 	s_poseStabilizerGeneration = UINT32_MAX;
+	s_poseDiagnostics.ResetSession();
+	if (!s_poseDiagnosticsStarted) {
+		s_poseDiagnostics.Start(driverConfigLoader.GetConfigFolder() + "diagnostics");
+		s_poseDiagnosticsStarted = true;
+	}
 }
 
 // Feeds one fresh PVR pose sample to the stabilizer. This must be called for EVERY sample of a device, including samples
@@ -124,19 +133,11 @@ static bool RunPoseStabilizer(int device, const pvrPoseStatef& poseState, double
 	const bool orientationTracked = (poseState.StatusFlags & pvrStatus_OrientationTracked) != 0;
 	const bool positionFlag = (poseState.StatusFlags & pvrStatus_PositionTracked) != 0;
 
-	PoseStabilizerDiagnostics& diag = s_poseDiag[device];
-	diag.samples++;
-	if (!orientationTracked) {
-		diag.orientationClear++;
-	} else if (!positionFlag) {
-		diag.positionClearWhileOrientationTracked++;
-	}
 	if (positionFlag) {
-		s_positionFlagSeen[device] = true;
-		if (!diag.positionFlagLogged) {
-			diag.positionFlagLogged = true;
-			DriverLog("Pose smoothing: device %d reports pvrStatus_PositionTracked", device);
+		if (!s_positionFlagSeen[device]) {
+			DriverLog("Pose smoothing: %s reports pvrStatus_PositionTracked", PoseDiag::DeviceName(device));
 		}
+		s_positionFlagSeen[device] = true;
 	}
 
 	PoseStab::Sample sample;
@@ -184,6 +185,54 @@ static void ApplyStabilizedPose(int device, const PoseStab::Output& out, vr::Dri
 			pose.result = vr::TrackingResult_Fallback_RotationOnly;
 		}
 	}
+}
+
+// Records one sample (raw PVR pose + status flags, stabilizer output, and the pose that is published to SteamVR) into the
+// diagnostics ring buffer. Cheap: one struct copy and a few comparisons. `stabilized` is null when smoothing is off for the device.
+// Note: SteamVR's own driver-host hook (forceTracking) runs after this and is not part of the "published" columns.
+static void RecordPoseDiagnostics(int device, const pvrPoseStatef& poseState, double pvrNow, const PoseStab::Output* stabilized, const vr::DriverPose_t& pose, bool published) {
+	PoseDiag::Frame f;
+	f.time = poseState.TimeInSeconds > 0 ? poseState.TimeInSeconds : pvrNow;
+	f.clockMs = PoseDiag::SteadyClockMs();
+	f.pvrNow = pvrNow;
+	f.poseTimeOffset = pose.poseTimeOffset;
+	f.statusFlags = (uint32_t)poseState.StatusFlags;
+	f.rawPos = {poseState.ThePose.Position.x, poseState.ThePose.Position.y, poseState.ThePose.Position.z};
+	f.rawRot = {poseState.ThePose.Orientation.x, poseState.ThePose.Orientation.y, poseState.ThePose.Orientation.z, poseState.ThePose.Orientation.w};
+	f.rawVel = {poseState.LinearVelocity.x, poseState.LinearVelocity.y, poseState.LinearVelocity.z};
+	f.rawAng = {poseState.AngularVelocity.x, poseState.AngularVelocity.y, poseState.AngularVelocity.z};
+	if (stabilized) {
+		f.flags |= PoseDiag::FlagStabilized;
+		f.events = stabilized->events;
+		f.stabPos = stabilized->position;
+		f.stabRot = stabilized->rotation;
+		f.stabVel = stabilized->velocity;
+		f.stabAng = stabilized->angularVelocity;
+		f.posInnovation = stabilized->positionInnovation;
+		f.rotInnovation = stabilized->rotationInnovation;
+		f.posThreshold = stabilized->positionThreshold;
+		f.rotThreshold = stabilized->rotationThreshold;
+		f.spikeMagnitude = stabilized->spikeMagnitude;
+		f.spikeDurationSec = stabilized->spikeDurationSec;
+		if (stabilized->predicted) f.flags |= PoseDiag::FlagPredicted;
+		if (stabilized->positionLostBeyondGrace) f.flags |= PoseDiag::FlagPositionLostBeyondGrace;
+		if (stabilized->rotationLostBeyondGrace) f.flags |= PoseDiag::FlagRotationLostBeyondGrace;
+	} else {
+		f.stabPos = f.rawPos;
+		f.stabRot = f.rawRot;
+		f.stabVel = f.rawVel;
+		f.stabAng = f.rawAng;
+	}
+	if (published) {
+		f.flags |= PoseDiag::FlagPublished;
+		f.pubPos = {pose.vecPosition[0], pose.vecPosition[1], pose.vecPosition[2]};
+		f.pubRot = {pose.qRotation.x, pose.qRotation.y, pose.qRotation.z, pose.qRotation.w};
+		f.pubVel = {pose.vecVelocity[0], pose.vecVelocity[1], pose.vecVelocity[2]};
+		f.pubAng = {pose.vecAngularVelocity[0], pose.vecAngularVelocity[1], pose.vecAngularVelocity[2]};
+		if (pose.poseIsValid) f.flags |= PoseDiag::FlagPoseValid;
+		f.trackingResult = (int32_t)pose.result;
+	}
+	s_poseDiagnostics.Record(device, f);
 }
 
 // A driver for Pimax Crystal controllers.
@@ -481,6 +530,7 @@ public:
 				if (isStabilized) {
 					ApplyStabilizedPose(stabilizerDevice, stabilized, pose);
 				}
+				RecordPoseDiagnostics(stabilizerDevice, poseState, pvrNow, isStabilized ? &stabilized : nullptr, pose, true);
 			}
 			vr::VRServerDriverHost()->TrackedDevicePoseUpdated(deviceIndex, pose, sizeof(pose));
 		}
@@ -842,6 +892,8 @@ void PimaxSlamDriver::PvrTrackingThread() {
 					ApplyStabilizedPose(PoseStab::DeviceHmd, stabilizedHead, pose);
 				}
 			}
+			RecordPoseDiagnostics(PoseStab::DeviceHmd, trackingState.HeadPose, pvrNow, headStabilized ? &stabilizedHead : nullptr, pose,
+				(trackingState.HeadPose.StatusFlags & pvrStatus_OrientationTracked) != 0);
 			vr::VRServerDriverHost()->TrackedDevicePoseUpdated(deviceIndex, pose, sizeof(pose));
 		}
 
@@ -863,13 +915,16 @@ void PimaxSlamDriver::PvrTrackingThread() {
 
 	for (int device = 0; device < PoseStab::DeviceCount; device++) {
 		const PoseStab::Stats st = s_poseStabilizer.GetStats(device);
-		static const char* const names[] = {"HMD", "left controller", "right controller"};
-		DriverLog("Pose smoothing %s: %llu samples, %llu without orientation tracking, %llu without position tracking while orientation tracked",
-			names[device], (unsigned long long)s_poseDiag[device].samples, (unsigned long long)s_poseDiag[device].orientationClear,
-			(unsigned long long)s_poseDiag[device].positionClearWhileOrientationTracked);
-		DriverLog("Pose smoothing %s: %u/%u position/rotation spikes rejected, %u/%u relocations, %u predictions, %u reacquisitions, %u common-mode events",
-			names[device], st.positionSpikesRejected, st.rotationSpikesRejected, st.positionRelocations, st.rotationRelocations, st.predictionsStarted,
-			st.reacquisitions, st.commonModeEvents);
+		DriverLog("Pose diagnostics %s", s_poseDiagnostics.DescribeCounters(device).c_str());
+		DriverLog("Pose smoothing %s: %u/%u position/rotation spikes rejected, %u/%u relocations, %u predictions, %u reacquisitions, %u common-mode events, %u common-mode holds, "
+			"%u/%u velocity overrides (linear/angular)",
+			PoseDiag::DeviceName(device), st.positionSpikesRejected, st.rotationSpikesRejected, st.positionRelocations, st.rotationRelocations, st.predictionsStarted,
+			st.reacquisitions, st.commonModeEvents, st.commonModeHolds, st.velocityOverrides, st.angularVelocityOverrides);
+	}
+	s_poseDiagnostics.Stop();
+	s_poseDiagnosticsStarted = false;
+	if (s_poseDiagnostics.FilesWritten() > 0) {
+		DriverLog("Pose diagnostics: %d event capture(s) written to %sdiagnostics", s_poseDiagnostics.FilesWritten(), driverConfigLoader.GetConfigFolder().c_str());
 	}
 
 	DriverLog("PVR tracking thread stopped");

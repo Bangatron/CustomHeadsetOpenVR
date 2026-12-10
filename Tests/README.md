@@ -1,31 +1,50 @@
-# Pose stabilizer tests
+# Tests and investigation tools
 
-`PoseStabilizerTests.cpp` exercises `CustomHeadsetOpenVR/src/Tracking/PoseStabilizer.{h,cpp}` with synthetic pose
-sequences. The stabilizer has no OpenVR/PVR/DirectX dependency, so the tests build with any C++17 compiler.
+Everything here is **simulation**. It proves the logic of the stabilizer, the diagnostics and the GUI profile code against synthetic pose
+sequences. It does not prove anything about the Dream Air hardware.
+
+## Stabilizer + diagnostics (`PoseStabilizerTests.cpp`, 277 checks)
+
+`PoseStabilizer` and `PoseDiagnostics` have no OpenVR/PVR/DirectX dependency, so the tests build with any C++17 compiler.
+The diagnostics writer thread needs a thread library.
 
 ```
 # Windows, Developer Command Prompt (MSVC)
-cl /std:c++17 /O2 /EHsc Tests\PoseStabilizerTests.cpp CustomHeadsetOpenVR\src\Tracking\PoseStabilizer.cpp /Fe:PoseStabilizerTests.exe
+cl /std:c++17 /O2 /EHsc Tests\PoseStabilizerTests.cpp CustomHeadsetOpenVR\src\Tracking\PoseStabilizer.cpp CustomHeadsetOpenVR\src\Tracking\PoseDiagnostics.cpp /Fe:PoseStabilizerTests.exe
 PoseStabilizerTests.exe
 
-# or CMake (any platform)
+# CMake (any platform)
 cmake -S Tests -B build-tests && cmake --build build-tests --config Release && ctest --test-dir build-tests -C Release --output-on-failure
 
-# or g++/clang
-g++ -std=c++17 -O2 Tests/PoseStabilizerTests.cpp CustomHeadsetOpenVR/src/Tracking/PoseStabilizer.cpp -o PoseStabilizerTests && ./PoseStabilizerTests
+# g++/clang
+g++ -std=c++17 -O2 -pthread Tests/PoseStabilizerTests.cpp CustomHeadsetOpenVR/src/Tracking/PoseStabilizer.cpp CustomHeadsetOpenVR/src/Tracking/PoseDiagnostics.cpp -o PoseStabilizerTests && ./PoseStabilizerTests
 ```
 
-`PoseStabilizerTests --csv <dir>` additionally writes per-scenario CSV traces (truth, raw, output) for plotting.
-Exit code 0 means every check passed. `Docs/PoseSmoothing-test-results.txt` holds the output of a reference run.
+Exit code 0 = all checks passed. `--csv <dir>` also writes per-scenario traces (truth, raw, output) for plotting. A reference run is in
+`Docs/PoseSmoothing-test-results.txt`. Sections: 0-14 (original suite and profile table), 15 and following: R1 regression, H1-H9 headset spike
+rejection, C1-C6 controller behaviours, M1-M2 transient/persistent common-mode, D1-D6 diagnostics.
 
-## Install / rollback script tests
+## Install / rollback scripts (`DriverScripts.Tests.ps1`, 40 checks)
 
-`DriverScripts.Tests.ps1` runs `Scripts/Install-PoseSmoothingDriver.ps1` and `Scripts/Rollback-PoseSmoothingDriver.ps1` in a
-temporary sandbox with a fault-injecting stand-in for `robocopy` (failed, silently incomplete and corrupted copies, failed restores)
-and a mocked SteamVR process check. It needs PowerShell 7 (`pwsh`) and runs on any OS:
+Needs PowerShell 7. Uses a fault-injecting stand-in for `robocopy` and a temporary folder; never touches a real SteamVR or `%APPDATA%`.
+The real `robocopy` on Windows is not exercised.
 
 ```
 pwsh -NoProfile -File Tests/DriverScripts.Tests.ps1
 ```
 
-It never touches a real SteamVR or `%APPDATA%`. The real `robocopy` on Windows is not exercised by this test.
+## GUI logic and structure (`CustomHeadsetGUI/tests/smoothing-profiles.test.mjs`, 10 checks)
+
+```
+cd CustomHeadsetGUI && npm run test:smoothing
+```
+
+Checks the profile/level logic, that the GUI profiles equal the driver defaults parsed from `Config.h`, that Advanced settings are collapsed
+on load, that the basic view has no sliders or filter jargon, and that every driver parameter is still reachable in Advanced.
+
+## Investigation programs (not part of the test run)
+
+* `InvestigationBeforeAfter.cpp`: leakage of transient jumps into the published pose, old vs new stabilizer (see
+  `Docs/ControllerDesyncInvestigation.md`). The old stabilizer is commit `7b7ccae`.
+* `FalseRejectionSweep.cpp`: number of samples wrongly held out as spikes on *legitimate* fast motion for strengths 0.5 to 1.0, with accurate,
+  zero, half and late device velocity, noisy and stair-stepped sensors.

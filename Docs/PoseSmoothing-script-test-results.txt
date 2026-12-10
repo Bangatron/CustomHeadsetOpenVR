@@ -10,7 +10,7 @@
 [9] rollback refuses a damaged backup and does not touch the installed driver
 [10] rollback restore failure is reported as failure
 [11] SteamVR running and WhatIf
-What if: Performing the operation "Back up, then replace the driver" on target "/tmp/drvtest-bcd56de4/SteamVR/drivers/CustomHeadsetOpenVR".
+What if: Performing the operation "Back up, then replace the driver" on target "/tmp/drvtest-181c72bc/SteamVR/drivers/CustomHeadsetOpenVR".
 [12] driver restored but settings.json cannot be restored -> distinct exit code 3
 
 40 checks, 0 failed

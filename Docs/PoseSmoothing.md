@@ -1,9 +1,13 @@
-# Pose smoothing for Pimax SLAM headsets (Dream Air)
+# Pose stabilization for Pimax SLAM headsets (Dream Air)
 
-Branch: `feature/dream-air-pose-stabilization`, based on release tag `1.3.1` (commit `858a18f`).
+Branch: `feature/dream-air-pose-stabilization`. This revision continues from commit `7b7ccaefc2808750386f2bd6a3bdccd9de70df37`
+(the first version, which built and ran on a Dream Air). See `Docs/ControllerDesyncInvestigation.md` for the investigation of the
+controller desync and the evidence still needed from hardware.
 
-Optional tracking stabilization **inside the existing native driver**, configured from a new **Smoothing** tab in the
-existing Tauri/Angular GUI. No new application, process or UI framework.
+What this is, in one paragraph: optional tracking stabilization inside the existing native driver, configured from the **Smoothing**
+tab of the existing Tauri/Angular GUI. **Headset:** no continuous smoothing at all; only brief, physically implausible jumps are
+rejected. **Controllers:** moderate adaptive smoothing plus the same jump rejection. Everything is switchable and byte-identical to the
+unmodified driver when off.
 
 ## 1. How poses flow in 1.3.1 (traced in the source)
 
@@ -25,57 +29,66 @@ calls `pvr_getTrackingState` once and then publishes:
 Camera hand tracking (`PimaxHandTracking.cpp`) is a separate source (wrist poses from `pvrSkeletalData`); the Crystal controller
 driver has no skeleton. Hand-tracking devices are not filtered and no controller/skeleton mismatch can arise.
 
-## 2. Integration (restructured after review)
+## 2. Integration
 
-`PimaxSlam.cpp` now has two functions instead of one:
+`PimaxSlam.cpp` contains four small functions around the pose publication; `PoseStabilizer` and `PoseDiagnostics` are standalone
+(no OpenVR/PVR dependency, covered by `Tests/`).
 
-* `RunPoseStabilizer(device, pvrPoseState, now, out)` **feeds every fresh PVR sample** to the stabilizer, with position and
-  orientation validity as independent flags. It never changes the OpenVR pose.
-* `ApplyStabilizedPose(device, out, pose)` writes the result into the `DriverPose_t` that the **original code already filled**.
+* `RunPoseStabilizer(device, pvrPose, now, out)` feeds **every** fresh PVR sample to the stabilizer with position and orientation
+  validity as independent flags. It never changes the OpenVR pose.
+* `ApplyStabilizedPose(device, out, pose)` writes the result into the `DriverPose_t` the original code already filled
+  (`vecPosition`, `qRotation`, `vecVelocity`, `vecAngularVelocity`; validity only after an expired prediction). `poseTimeOffset`, the
+  world/driver/head transforms (room calibration, controller grip offset) and `deviceIsConnected` are never touched.
+* `RecordPoseDiagnostics(...)` copies one frame (raw PVR pose + status flags + velocities, stabilizer output, published pose,
+  stabilizer events) into an in-memory ring buffer. It runs **also when smoothing is off**.
+* `RefreshPoseStabilizerConfig()` picks up config changes through an atomic generation counter.
 
-Call sites, and what the original gating means for each:
+Call sites: controllers inside the original `if (isConnected)` block (the latch never clears, so lost-tracking samples reach the
+stabilizer); the headset *before and outside* the original `OrientationTracked` check (so loss is seen), while the result is only
+applied *inside* it (a headset without orientation is still published invalid, exactly like 1.3.1). All three devices are produced on
+the one PVR tracking thread, so there is no lock on the per-frame path. When smoothing is off, `intensity` is 0, or a device is
+switched off, the published pose is byte-identical to the original driver.
 
-* **Controllers:** `RunPoseStabilizer` is called inside the `if (isConnected)` block, so, because of the latch above, it receives
-  every sample including those with lost position and/or orientation. Original validity semantics are untouched: the pose is
-  published valid exactly as before unless prediction is enabled and its grace period has expired (see §4).
-* **HMD:** `RunPoseStabilizer` is called **before and outside** the `OrientationTracked` check, so the stabilizer also sees samples
-  without orientation tracking (it needs them to know a loss happened). `ApplyStabilizedPose` is called **only inside** the original
-  `OrientationTracked` branch, so a headset without orientation is still published invalid exactly like 1.3.1. HMD prediction is not
-  offered (`maxPredictionMs` is ignored for the HMD) and the HMD uses `blendAfterLoss = false`: during a loss the stabilizer passes
-  the raw values through, and when tracking returns it restarts at the real pose without gliding, i.e. conservative = 1.3.1 behaviour.
-* Only `vecPosition`, `qRotation`, `vecVelocity`, `vecAngularVelocity` (and validity after an expired prediction) are written.
-  `poseTimeOffset`, the world/driver/head transforms (room calibration, controller grip offset) and `deviceIsConnected` are never touched.
-* When smoothing is disabled, or `intensity` is 0, or the device is switched off, `RunPoseStabilizer` returns false immediately and
-  the published pose is byte-identical to 1.3.1.
+## 3. Algorithms (`src/Tracking/PoseStabilizer.{h,cpp}`)
 
-Everything runs on the PVR tracking thread (the only producer of all three poses), so there is no lock on the per-frame path. Config
-changes arrive through an atomic generation counter and are copied once into plain-old-data parameters.
+**Continuous filtering (controllers; headset off by default).** One Euro on the 3D position vector (one shared smoothing factor, no
+directional distortion) and quaternion SLERP for rotation (sign-aligned, never Euler). Variable `dt` throughout. The velocities handed to
+SteamVR use the same adaptive factor and fade to zero at rest. With `filterPosition`/`filterRotation` off, the channel is passed through
+unmodified: every accepted sample is the raw sample (bit for bit for position and velocity), so there is zero filtering latency.
 
-## 3. Algorithms (`src/Tracking/PoseStabilizer.{h,cpp}`, no SteamVR dependency)
+**Spike rejection (independent per channel, works with filtering on or off).** The raw sample is compared with the motion-model
+prediction made from the last accepted sample of *that channel* and its velocity (innovation). A sample whose innovation exceeds the
+threshold is *held out*: the output keeps following the old trajectory (bounded extrapolation) and the filter is kept on that
+trajectory, so nothing has to be caught up later. If the signal returns to the old trajectory the episode was a spike and the held
+samples never reach the output or the filter. If the signal stays consistently in the new place for the confirmation time
+(`outlierPersistMs`) it is accepted as a genuine relocation.
 
-* **Position:** One Euro filter on the 3D vector with one shared smoothing factor for x/y/z (cutoff = minCutoff + beta·|speed|), so
-  direction is not distorted. Variable `dt` everywhere; no fixed 90 Hz assumption.
-* **Rotation:** unit quaternions, SLERP towards the sign-aligned (`dot >= 0`) sample, angular speed from the delta rotation.
-* **Velocity coherence:** velocities handed to SteamVR use the same adaptive alpha and fade to zero at rest, so SteamVR's own
-  forward prediction cannot bring the jitter back.
-* **Outlier rejection:** innovation (distance/angle between the raw sample and the motion-model prediction from the last accepted
-  sample and its velocity) vs an adaptive threshold `floor(strength) + 0.3·|v|·dt + ½·a_max·dt²` (dt floored at 12 ms because the
-  source does not deliver independent measurements at 500 Hz). A violating sample is held out and the output follows the old
-  trajectory for at most the confirmation time. If the signal returns it was a spike; if it stays consistent in the new place for
-  `outlierPersistMs` it is accepted as a relocation and blended in.
-* **Common-mode origin change:** if the HMD is an outlier and a controller is an outlier *consistently with the same rigid
-  transform applied to its own prediction*, the tracking space moved: all filter states are rebased and one shared correction
-  (identical for all devices) decays to identity, keeping HMD and controllers spatially consistent.
-* **Tracking loss (per channel, independent):** position and orientation validity are handled separately. While a channel is invalid
-  its input is **ignored** (never fed to the filter or the motion model). With prediction on (controllers only) the last published
-  pose is extrapolated with the last published velocity decelerating to zero at `maxPredictionMs` (max drift = v·T/2), then **held**,
-  never extrapolated further. With prediction off, the lost channel is the raw input, as in 1.3.1.
-* **Reacquisition** (tracking back, persistent jump, gap > 0.5 s): the filter restarts at the real pose, **seeded with its
-  steady-state lag** (`raw − v·τ`), and the difference to the last published pose (advanced to the current time) is blended out with a
-  smoothstep over `reacquireBlendMs`. Seeding the lag matters: restarting at the raw pose and then blending double-counts the
-  filter's lag, and repeated short losses (flicker) accumulated error (found in testing, 9.5 cm → 0.8 cm after the fix). Offsets
-  larger than 0.5 m / 60° are **not** glided (a sweep that large would itself be visible); the pose restarts at the real value.
-  The speed estimate is seeded with the device velocity, not zero, which would otherwise put the filter in its slowest state.
+* **Threshold** = `floor(strength) + 0.3·|v|·dt + ½·a_max·dt²` (dt floored at 12 ms and capped at 40/50 ms). Position floor
+  `30 cm · 0.1^strength` (0.4 → 11.9 cm, 0.7 → 6.0, 0.8 → 4.8, 0.9 → 3.8, 1.0 → 3.0), rotation floor `40° · 0.1^strength`.
+* **The headset uses a_max = 20 m/s², 30 rad/s²; controllers 80 / 60.** A head cannot accelerate like a hand; with the hand value the
+  allowance would outgrow a 10 cm spike (4.8 + 6.4 cm) after ~36 ms.
+* **The threshold is frozen for the whole episode** at the value it had at the first deviation. Otherwise the allowances that grow with
+  the held time eventually exceed the deviation and the spike is silently accepted without confirmation.
+* **Each channel has its own prediction clock** (`accPosTime`, `accRotTime`). A shared clock let the always-updating rotation channel
+  refresh the position channel's clock, so a held position prediction stopped advancing and the genuine return of the signal looked like
+  a new outlier.
+* **Velocity validation** (`validateVelocity`): SteamVR extrapolates each published pose with the published velocity. If the reported
+  velocity disagrees with the velocity implied by the accepted poses over ~30 ms by more than `1 m/s + 50 %` (angular: `3 rad/s + 50 %`)
+  the pose-implied velocity is used. This also protects the prediction used for spike detection when a device reports poor velocities.
+
+**Common-mode (tracking-space) events.** The headset's jump is turned into a rigid transform. A controller whose sample matches that
+transform better than its own trajectory (even if its own deviation is below its own threshold, because rotating the space moves each
+device differently) is **held with the headset**. If the headset returns to its trajectory, the glitch is discarded for all devices. Only
+if it persists for the headset's confirmation time *and* a controller moved with it is it accepted by all devices at once (no glide for
+the headset; a shared correction otherwise). Previously the shared jump was accepted immediately and glided, which would turn a
+transient headset glitch into a slow slide of everything.
+
+**Tracking loss and reacquisition (controllers).** Position and orientation validity are handled independently and the invalid input is
+never fed to the filter. Prediction through a loss is **off by default** (`maxPredictionMs = 0`); when on it extrapolates with the last
+published velocity decelerating to zero at the end of the grace period (drift ≤ v·T/2) and then holds. Reacquisition restarts the filter at
+the real pose, seeded with its steady-state lag, and blends the difference to the last published pose with a smoothstep; an offset that
+would need more than 3 m/s (angular 6 rad/s) peak speed, or more than 0.5 m / 60°, is **not** glided but adopted in one step (a sweep that
+fast would itself look like the device zipping around).
 
 ## 4. PVR validity flags: what is known and what is not
 
@@ -101,10 +114,11 @@ controllers is unverified**, and I did not invent validity information. Conseque
   cleared (prediction then simply never triggers: harmless) or (b) a bit that flickers while tracking is actually fine (this
   would cause short, bounded predictions and reacquisition glides; the flicker test shows the effect stays below 1 cm). It is a
   safeguard, not a validation.
-* Diagnostics to settle this on your hardware: the driver log contains `device N reports pvrStatus_PositionTracked` the first time
-  the bit is seen, and at shutdown, per device, the number of samples, samples without orientation tracking, and samples without
-  position tracking while orientation was tracked. If the second count is 0 after real use with occlusions, the bit is not usable for
-  controllers and prediction will not trigger; if it is non-zero it is behaving as a validity indicator.
+* Diagnostics to settle this on your hardware: the driver log contains `<device> reports pvrStatus_PositionTracked` the first time the
+  bit is seen, and at shutdown, per device, the number of samples without orientation tracking, with `PositionTracked` set, and without
+  `PositionTracked` while orientation was tracked, and each status change is a diagnostics trigger (see section 5c). If the last count is 0
+  after real use with occlusions, the bit is not usable for controllers and prediction will not trigger; if it is non-zero, check that it
+  coincides with visible occlusions before enabling prediction. **Prediction stays off by default.**
 
 OpenVR limits: `DriverPose_t` cannot express "valid but predicted". During the grace window the pose is reported as normal
 (`poseIsValid=true`, `Running_OK`). After the grace expires, **only when prediction is enabled for that device**: lost orientation
@@ -112,34 +126,68 @@ OpenVR limits: `DriverPose_t` cannot express "valid but predicted". During the g
 prediction off (default) behaviour equals 1.3.1. No information can be recovered when the cameras lose a controller; prediction
 only hides gaps of tens of milliseconds.
 
-## 5. Configuration (`%APPDATA%\CustomHeadset\settings.json`, key `poseSmoothing`)
+## 5. Configuration (`settings.json`, key `poseSmoothing`)
 
-Everything is optional; missing keys use defaults; existing settings are never changed. Applied live. Defaults are exported to
-`info.json` (`defaultSettings.poseSmoothing`) for the GUI.
+The settings file is in the driver's config folder (`%APPDATA%\CustomHeadset` for the default build, `...\Pimax\CustomHeadset` for the
+`VENDOR_PIMAX` build). Everything is optional; missing keys use the defaults; defaults are also exported to `info.json` for the GUI.
 
-| key | default | meaning |
+Global: `enable` (false), `preset` (`dreamair`; informational), `intensity` (1; **0 = exact passthrough**, values in (0, 0.05) act like
+0.05), `mode` (`adaptive`/`fixed`), `commonModeDetection` (true), `linkControllers` (true, GUI only), `diagnostics`
+{`enable` true, `maxEvents` 40, `preMs` 400, `postMs` 300}.
+
+Per device (`hmd`, `leftController`, `rightController`): `enable`, `filterPosition`, `filterRotation`, `positionMinCutoffHz`, `positionBeta`,
+`rotationMinCutoffHz`, `rotationBeta`, `derivativeCutoffHz`, `outlierStrength` (position), `rotationOutlierStrength` (−1 = same as position),
+`outlierPersistMs`, `maxPredictionMs` (controllers only), `reacquireBlendMs` (controllers only), `filterVelocity`, `validateVelocity`.
+
+| | headset (default) | controllers (default = "Medium") |
 |---|---|---|
-| `enable` | `false` | master switch; false = completely unfiltered |
-| `preset` | `"light"` | informational (`off/light/balanced/strong/custom`) |
-| `intensity` | `1.0` | 0–2 multiplier on all cutoffs (2 = twice as strong). **0 = exact passthrough**, identical to turning smoothing off, filter state dropped (nothing stale when raising it again). Values in (0, 0.05) act like 0.05. |
-| `mode` | `"adaptive"` | `adaptive` (One Euro) or `fixed` (beta ignored) |
-| `commonModeDetection` | `true` | tracking-space-change handling |
-| `linkControllers` | `true` | GUI only: mirror left controller settings to right |
-| `hmd`, `leftController`, `rightController` | | per device ↓ |
+| continuous smoothing | **off** (position and rotation) | on |
+| cutoff / beta, position | (4 Hz / 100, unused while off) | 1.5 Hz / 50 |
+| cutoff / beta, rotation | (6 Hz / 8, unused while off) | 2.0 Hz / 5 |
+| spike rejection, position / rotation | 0.8 (4.8 cm) / 0.7 (8°) | 0.8 (4.8 cm) / 0.7 (8°) |
+| confirmation time | 100 ms | 50 ms |
+| prediction through tracking loss | n/a | **off** |
 
-Per device: `enable`, `filterPosition`, `filterRotation`, `positionMinCutoffHz`, `positionBeta`, `rotationMinCutoffHz`, `rotationBeta`,
-`derivativeCutoffHz`, `outlierStrength` (0 = off … 1), `outlierPersistMs`, `maxPredictionMs` (controllers only), `reacquireBlendMs`, `filterVelocity`.
+GUI profiles (all keep prediction off; the headset is identical in all of them): **Dream Air** (= defaults: headset Normal, controllers
+Medium), **Responsive** (controllers Light: 2.5 Hz/60, 3 Hz/6, strength 0.7/0.6), **Steady** (controllers Strong: 0.8 Hz/30, 1 Hz/3,
+strength 0.9/0.8, 150 ms blend). Measured on the synthetic data (0.5 mm / 0.15° noise; `Docs/PoseSmoothing-test-results.txt` section 14):
 
-Presets (GUI → `smoothing.component.ts`; measured in `Docs/PoseSmoothing-test-results.txt` with synthetic noise 0.5 mm / 0.15°):
+| profile | controller jitter reduction pos / rot | controller lag pos / rot (2.9 m/s hand motion) | 10 cm / 12 ms spike reaching SteamVR |
+|---|---|---|---|
+| Responsive | 6.9× / 6.7× | 1.5 / 5.0 ms | 0.02 cm |
+| Dream Air | 8.4× / 8.1× | 2.0 / 6.0 ms | 0.02 cm |
+| Steady | 11.4× / 11.2× | 3.5 / 10.0 ms | 0.01 cm |
+| headset (all) | 1× (none, by design) | 0 ms (bit-identical) | 0.14 cm |
 
-| preset | HMD jitter ↓ pos/rot | controller jitter ↓ pos/rot | HMD lag pos/rot | controller lag pos/rot |
-|---|---|---|---|---|
-| Light (= defaults) | 5.4× / 4.9× | 7.1× / 6.3× | 7.0 / 4.5 ms | 1.5 / 5.0 ms |
-| Balanced | 5.9× / 5.9× | 9.9× / 8.4× | 7.5 / 6.0 ms | 2.5 / 7.5 ms |
-| Strong | 7.0× / 7.4× | 12.1× / 10.2× | 9.5 / 7.5 ms | 3.5 / 10.0 ms |
+These numbers describe the filter on simulated sensors. Real PVR noise and motion differ; the profiles are a starting point, not a
+tuning for your headset.
 
-Lag = time shift that best aligns the output with the true trajectory during sinusoidal head (0.8/0.7 Hz) and hand (1.5 Hz, 2.9 m/s)
-motion. Smoothing is never latency-free. Real SLAM noise and motion will differ from the synthetic data; tune on the headset.
+**Upgrading from the first version.** The previous defaults (headset: smoothing on, strength 0.4; controllers 2.5 Hz/60, 3 Hz/6, strength 0.5)
+were stored in your `settings.json` only where they differed from the then-defaults, so unless you changed those fields the new
+defaults apply automatically (headset: no smoothing + spike rejection; controllers: Medium). Fields you did change keep their value. Pick the
+**Dream Air** profile once in the GUI (or "Reset all stabilization settings to defaults") to get exactly the recommended values.
+
+## 5b. The Smoothing tab
+
+Default view: *Enable tracking stabilization*, *Profile*, **Headset** (*Reject headset tracking spikes* + *Spike rejection sensitivity*
+Low / Normal / High, with the resulting centimetres shown) and **Controllers** (*Controller steadiness* Off / Light / Medium / Strong +
+*Reject controller tracking glitches*). No sliders, cutoffs or betas. **Advanced settings** is one panel, collapsed on every page load
+(never persisted), containing every parameter listed above for each device, the global settings, and the diagnostics settings. The profile
+and level shown in the basic view are derived from the actual values, so editing any advanced value turns the profile into "Custom".
+Logic is in `smoothing-profiles.ts` and unit-tested (`npm run test:smoothing`), including a check that the GUI profiles equal the driver
+defaults parsed from `Config.h` and that every driver parameter remains reachable in Advanced.
+
+## 5c. Diagnostics (`src/Tracking/PoseDiagnostics.{h,cpp}`)
+
+Per sample and device, a ~450-byte frame is copied into a 1024-frame ring buffer in memory (raw PVR pose, `StatusFlags`, raw
+velocities, stabilizer output, published pose and validity, stabilizer event bits, innovation and threshold, timestamps). Nothing is written
+per sample. Anomalies detected on the **raw** and on the **published** pose independently of the stabilizer (deviation from the motion model
+> 3/4 cm or 5°/8° for headset/controller, velocity inconsistent with the poses, status-flag change, backwards timestamp) and any stabilizer
+event (spike held/rejected, relocation, reacquisition, loss, common-mode, velocity override, gap) cut a window (default 400 ms before,
+300 ms after) which a background thread writes to `<config folder>/diagnostics/event-NNNN-<device>-<time>.csv`, plus one line in
+`summary.csv`. Limits: one event per device per second, 40 per session. Counters (status-flag statistics, timestamp spacing, duplicate and
+backwards timestamps, maximum innovations, **raw vs published velocity noise at rest**) are written to the driver log when the tracking
+thread stops. Measured cost: see `Docs/PoseSmoothing-test-results.txt` section D6 (a few microseconds per sample).
 
 ## 6. Build (Windows x64; nothing is installed automatically)
 
@@ -174,25 +222,24 @@ Do not build from the Visual Studio UI with the default post-build step: it copi
 
 ## 8. Verification status (what was and was not done)
 
-Done, and re-run for this revision:
+**Simulated verification (synthetic pose sequences; this proves the logic, not the hardware):**
 
-* `Tests/PoseStabilizerTests.cpp`: **177 checks pass** (g++ C++17 `-Wall -Wextra`, also clean with `-pedantic -Wshadow -Wconversion`, and
-  under AddressSanitizer + UndefinedBehaviorSanitizer). New: validity transitions (position-only loss, orientation-only loss, both lost
-  with prediction expiry and re-validation, prediction disabled, HMD parameters, flicker, long gap), reacquisition against a no-loss
-  baseline run, zero intensity with stale-state checks. Common-mode re-checked: 1.2 mm HMD-to-controller relative error with
-  detection vs 76 mm without. Spike scenarios, genuine fast motion (no false rejection), relocation, variable and stair-stepped sampling still pass.
-* `Tests/DriverScripts.Tests.ps1`: **40 checks pass**, executed with PowerShell 7.4.6 on Linux against a fault-injecting stand-in for
-  `robocopy`: success + rollback, same/nested folders, failed backup, silently incomplete backup, corrupted backup, failed copy,
-  corrupted copy, failed copy + failed restore (exit 2, no false "restored" claim, backup path printed), damaged backup refused by
-  rollback, failed rollback, `-KeepSettings`, SteamVR running, `-WhatIf`, settings restore failure. A mutation check (disabling the
-  backup-completeness check) made the tests fail, confirming they can detect regressions.
-* Angular GUI builds (development and production) with no missing translations (en, ja, zh-Hant). The production build prints one
-  new style-budget warning for the Smoothing page (143 bytes over 2 kB); three existing pages already exceed that budget.
-* Native code: `PoseStabilizer.cpp`, `ConfigLoader.cpp`, `Config.cpp` and the pose-bridge section of `PimaxSlam.cpp` were syntax-checked
-  with g++ against the real OpenVR and nlohmann/json headers and the **pinned PVR commit** above. The project is C++17, `/permissive-`,
-  warning level 3 without warnings-as-errors; I reviewed the new code for MSVC pitfalls (no `min`/`max` use in `PimaxSlam.cpp`,
-  `<cstdint>`, atomic array init), but that is a review, not a compile.
+* `Tests/PoseStabilizerTests.cpp`: **277 checks pass** (g++ C++17, also with AddressSanitizer + UndefinedBehaviorSanitizer, ThreadSanitizer for
+  the diagnostics writer thread, and `-Wall -Wextra -Wshadow -Wconversion`). Covers: headset spike rejection (10 cm for 2/12/30/80 ms still and
+  moving, persistent relocation, genuine fast head motion with clean/noisy/stair-stepped sensors, bit-exact passthrough with filters off,
+  independent position/rotation, filters-on-vs-off, velocity glitches, zero reported velocity), the root-cause regression (strength 0.4 passes a
+  10 cm jump), controller jitter at rest and while aiming, hold continuity, velocity validation and consistency, 6 m/s whips with zero velocity,
+  timestamp anomalies, short tracking losses and reacquisition per channel, sudden jumps, sustained relocations, transient vs persistent
+  common-mode changes, zero intensity, and the diagnostics module (trigger classification, capture window, cooldown/cap, async writer).
+  Regression R1 fails when the shared clock or the growing threshold is re-introduced (verified by mutation).
+* `Tests/DriverScripts.Tests.ps1`: 40 checks for the install/rollback scripts (PowerShell 7 on Linux, fault-injecting `robocopy` stand-in).
+* `CustomHeadsetGUI/tests/smoothing-profiles.test.mjs`: 10 checks (`npm run test:smoothing`).
+* The Angular GUI builds in development and production configurations with the new strings translated (en, ja, zh-Hant). The production build
+  prints a style-budget warning for the Smoothing page (97 bytes over 2 kB; three existing pages exceed it too).
+* The native sources were syntax-checked with g++ (`-Wall -Wextra -pedantic`) against the real OpenVR and nlohmann/json headers and the
+  pinned PVR commit `95c3f84`. New code avoids GCC-only constructs and `windows.h` macro conflicts; that is a review, not an MSVC compile.
 
-**Not done:** no MSVC / Windows build of the driver, no Tauri bundle, no execution of the PowerShell scripts on Windows with the real
-`robocopy`, no run in SteamVR, and no hardware testing (PVR flag behaviour, real noise, in-headset feel, whether the Dream Air
-controllers ever clear `PositionTracked`). Please build, send me compiler errors if any, and share the driver-log diagnostics from §4.
+**Not verified:** an MSVC build of the driver, the Tauri bundle, the PowerShell scripts with the real `robocopy`, any run in SteamVR, and
+**everything about the hardware**: whether PVR reports glitches in the raw poses, what the status flags do, the real noise and velocity quality,
+whether the controller desync originates in the raw input, and how the result feels in the headset. The three YouTube links could not be
+accessed (see the investigation document), so nothing here is derived from them.

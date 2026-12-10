@@ -3,12 +3,17 @@
 // Run:    ./PoseStabilizerTests            (exit code 0 = all checks passed)
 //         ./PoseStabilizerTests --csv DIR  (also writes per-scenario CSV traces for plotting)
 
+#include "../CustomHeadsetOpenVR/src/Tracking/PoseDiagnostics.h"
 #include "../CustomHeadsetOpenVR/src/Tracking/PoseStabilizer.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <functional>
 #include <random>
 #include <string>
@@ -38,17 +43,19 @@ static double Deg(double d) { return d * kPi / 180.0; }
 
 // ------------------------------------------------------------------ presets used by the tests (mirror the GUI presets)
 
+// Controller "Dream Air" profile (Config.h defaults) plus a 60 ms prediction grace so the tracking-loss tests can exercise prediction.
+// The shipped default for prediction is OFF (maxPredictionMs = 0); tests that need it opt in here.
 static DeviceParams ControllerParams() {
 	DeviceParams d;
 	d.enable = true;
-	d.pos.minCutoffHz = 1.2;
-	d.pos.beta = 40.0;
+	d.pos.minCutoffHz = 1.5;
+	d.pos.beta = 50.0;
 	d.pos.derivativeCutoffHz = 3.0;
-	d.pos.outlierStrength = 0.6;
-	d.rot.minCutoffHz = 1.5;
-	d.rot.beta = 4.0;
+	d.pos.outlierStrength = 0.8;
+	d.rot.minCutoffHz = 2.0;
+	d.rot.beta = 5.0;
 	d.rot.derivativeCutoffHz = 3.0;
-	d.rot.outlierStrength = 0.6;
+	d.rot.outlierStrength = 0.7;
 	d.maxPredictionSec = 0.06;
 	d.reacquireBlendSec = 0.10;
 	d.outlierPersistSec = 0.05;
@@ -223,6 +230,24 @@ static std::vector<double> RawRotErr(const Series& s, size_t from, size_t to) {
 		e.push_back(AngleBetween(s.raw[i].rotation, s.truth[i].rot));
 	}
 	return e;
+}
+
+static void AddPositionOffset(Series& s, size_t from, size_t count, const Vec3& d) {
+	for (size_t i = from; i < from + count && i < s.raw.size(); i++) {
+		s.raw[i].position = {s.raw[i].position.x + d.x, s.raw[i].position.y + d.y, s.raw[i].position.z + d.z};
+	}
+}
+
+static int CountEvents(const Result& r, uint32_t mask) {
+	int n = 0;
+	for (const Output& o : r.out) {
+		if (o.events & mask) n++;
+	}
+	return n;
+}
+
+static bool SamePosition(const Output& o, const Sample& s) {
+	return std::memcmp(&o.position, &s.position, sizeof(Vec3)) == 0;
 }
 
 // Effective lag: the time shift tau that minimizes |out(t) - truth(t - tau)| over [from,to).
@@ -577,30 +602,49 @@ static void TestTrackingLoss(double lossMs, bool prediction) {
 
 static void TestPersistentJump() {
 	Header("10. persistent new tracking position (genuine relocation of one device)");
-	PoseStabilizer st = Single(ControllerParams());
-	auto times = UniformTimes(3.0, 500);
-	Series s = Generate([](double) { return StaticTruth(); }, times, Noise(), 60);
-	const size_t jumpAt = 750;
-	for (size_t i = jumpAt; i < s.raw.size(); i++) {
-		s.raw[i].position.x += 0.30;
-		s.truth[i].pos.x += 0.30;  // the real position really changed
+	// 15 cm: a glide of 100 ms stays hand-plausible (peak 2.25 m/s), so it is smoothed.
+	{
+		PoseStabilizer st = Single(ControllerParams());
+		auto times = UniformTimes(3.0, 500);
+		Series s = Generate([](double) { return StaticTruth(); }, times, Noise(), 60);
+		const size_t jumpAt = 750;
+		for (size_t i = jumpAt; i < s.raw.size(); i++) {
+			s.raw[i].position.x += 0.15;
+			s.truth[i].pos.x += 0.15;  // the real position really changed
+		}
+		Result r = Run(st, DeviceRightController, s);
+		size_t adopt = 0;
+		for (size_t i = jumpAt; i < s.raw.size(); i++) {
+			if (std::fabs(r.out[i].position.x - s.truth[i].pos.x) < 0.01) { adopt = i; break; }
+		}
+		double worstStep = 0;
+		for (size_t i = jumpAt - 5; i + 1 < s.raw.size(); i++) {
+			worstStep = std::max(worstStep, std::fabs(r.out[i + 1].position.x - r.out[i].position.x));
+		}
+		const double ms = (adopt - jumpAt) * 2.0;
+		std::printf("  15 cm persistent move adopted within %.0f ms (persist 50 ms + glide 100 ms); largest step %.2f mm/tick; relocations %u\n", ms, worstStep * 1000,
+			r.stats.positionRelocations);
+		CHECK(adopt > 0 && ms <= 200.0, "persistent movement adopted too slowly: %.0f ms", ms);
+		CHECK(worstStep < 0.012, "visible jump while reacquiring: %.1f mm/tick", worstStep * 1000);
+		CHECK(r.stats.positionRelocations == 1, "expected exactly one relocation, got %u", r.stats.positionRelocations);
+		WriteCsv("persistent_jump", s, r);
 	}
-	Result r = Run(st, DeviceRightController, s);
-	size_t adopt = 0;
-	for (size_t i = jumpAt; i < s.raw.size(); i++) {
-		if (std::fabs(r.out[i].position.x - s.truth[i].pos.x) < 0.01) { adopt = i; break; }
+	// 30 cm: gliding would need 4.5 m/s peak, which looks like the device zipping across the room. It is adopted in one step instead.
+	{
+		PoseStabilizer st = Single(ControllerParams());
+		Series s = Generate([](double) { return StaticTruth(); }, UniformTimes(3.0, 500), Noise(), 61);
+		for (size_t i = 750; i < s.raw.size(); i++) { s.raw[i].position.x += 0.30; s.truth[i].pos.x += 0.30; }
+		Result r = Run(st, DeviceRightController, s);
+		double maxStep = 0; int bigSteps = 0;
+		for (size_t i = 745; i + 1 < s.raw.size(); i++) {
+			const double d = std::fabs(r.out[i + 1].position.x - r.out[i].position.x);
+			maxStep = std::max(maxStep, d);
+			if (d > 0.012) bigSteps++;
+		}
+		std::printf("  30 cm persistent move: %d step(s) above 12 mm, largest %.0f mm (adopted in one step, never swept across the room)\n", bigSteps, maxStep * 1000);
+		CHECK(bigSteps == 1 && maxStep > 0.25, "30 cm relocation must be a single step, not a sweep");
+		CHECK(r.stats.positionRelocations == 1, "relocation count");
 	}
-	double worstStep = 0;
-	for (size_t i = jumpAt - 5; i + 1 < s.raw.size(); i++) {
-		worstStep = std::max(worstStep, std::fabs(r.out[i + 1].position.x - r.out[i].position.x));
-	}
-	const double ms = (adopt - jumpAt) * 2.0;
-	std::printf("  30 cm persistent move adopted within %.0f ms (persist 50 ms + blend 100 ms); largest step %.2f mm/tick; relocations %u\n", ms, worstStep * 1000,
-		r.stats.positionRelocations);
-	CHECK(adopt > 0 && ms <= 200.0, "persistent movement adopted too slowly: %.0f ms", ms);
-	CHECK(worstStep < 0.012, "visible jump while reacquiring: %.1f mm/tick", worstStep * 1000);
-	CHECK(r.stats.positionRelocations == 1, "expected exactly one relocation, got %u", r.stats.positionRelocations);
-	WriteCsv("persistent_jump", s, r);
 }
 
 static void TestVariableIntervals() {
@@ -739,50 +783,47 @@ static void TestStairStepSource() {
 }
 
 
-// Numeric comparison of the three GUI presets (values mirror SmoothingPresets in smoothing.component.ts).
+// Numeric comparison of the GUI profiles (values mirror SmoothingProfiles in smoothing.component.ts and the Config.h defaults).
 static void TestPresetTable() {
-	Header("14. preset comparison (what the GUI presets deliver on the synthetic data)");
-	struct P { const char* name; double hp, hpb, hr, hrb, ho, cp, cpb, cr, crb, co, pred; };
-	const P presets[] = {
-		{"Light", 4.0, 100, 6.0, 8, 0.4, 2.5, 60, 3.0, 6, 0.5, 0},
-		{"Balanced", 3.0, 100, 4.0, 6, 0.5, 1.2, 40, 1.5, 4, 0.6, 40},
-		{"Strong", 2.0, 80, 2.5, 5, 0.6, 0.8, 30, 1.0, 3, 0.7, 60},
+	Header("14. GUI profiles on the synthetic data (headset = spike rejection only in all profiles)");
+	struct P { const char* name; double cp, cpb, cr, crb, co, croot, persist, blend; };
+	const P profiles[] = {
+		{"Responsive", 2.5, 60, 3.0, 6, 0.7, 0.6, 50, 100},
+		{"Dream Air (default)", 1.5, 50, 2.0, 5, 0.8, 0.7, 50, 100},
+		{"Steady", 0.8, 30, 1.0, 3, 0.9, 0.8, 50, 150},
 	};
-	std::printf("  %-9s | %-26s | %-26s | %s\n", "preset", "HMD jitter pos/rot (x)", "controller jitter pos/rot (x)", "lag ms: HMD pos/rot, controller pos/rot (fast motion)");
-	for (const P& p : presets) {
-		DeviceParams h = HmdParams(), c = ControllerParams();
-		h.pos.minCutoffHz = p.hp; h.pos.beta = p.hpb; h.rot.minCutoffHz = p.hr; h.rot.beta = p.hrb; h.pos.outlierStrength = h.rot.outlierStrength = p.ho;
-		c.pos.minCutoffHz = p.cp; c.pos.beta = p.cpb; c.rot.minCutoffHz = p.cr; c.rot.beta = p.crb; c.pos.outlierStrength = c.rot.outlierStrength = p.co;
-		c.maxPredictionSec = p.pred / 1000.0;
-		double jh[2], jc[2];
-		for (int dev = 0; dev < 2; dev++) {
-			const DeviceParams& dp = dev == 0 ? h : c;
-			PoseStabilizer st = Single(dp, dev == 0 ? DeviceHmd : DeviceRightController);
-			Series s = Generate([](double) { return StaticTruth(); }, UniformTimes(5.0, 500), Noise(), 100 + dev);
-			Result r = Run(st, dev == 0 ? DeviceHmd : DeviceRightController, s);
-			double* j = dev == 0 ? jh : jc;
-			j[0] = Rms(RawPosErr(s, 250, s.raw.size())) / Rms(PosErr(r.out, s, 250, s.raw.size()));
-			j[1] = Rms(RawRotErr(s, 250, s.raw.size())) / Rms(RotErr(r.out, s, 250, s.raw.size()));
+	std::printf("  %-20s | controller jitter x (pos / rot) | lag ms (pos / rot, 2.9 m/s hand) | 6 cm / 12 ms spike leaks | 10 cm / 12 ms spike leaks\n", "profile");
+	for (const P& p : profiles) {
+		DeviceParams c = ControllerParams();
+		c.maxPredictionSec = 0.0;
+		c.pos.minCutoffHz = p.cp; c.pos.beta = p.cpb; c.rot.minCutoffHz = p.cr; c.rot.beta = p.crb; c.pos.outlierStrength = p.co; c.rot.outlierStrength = p.croot;
+		c.outlierPersistSec = p.persist / 1000.0; c.reacquireBlendSec = p.blend / 1000.0;
+		PoseStabilizer st = Single(c);
+		Series s = Generate([](double) { return StaticTruth(); }, UniformTimes(5.0, 500), Noise(), 100);
+		Result r = Run(st, DeviceRightController, s);
+		const double jp = Rms(RawPosErr(s, 250, s.raw.size())) / Rms(PosErr(r.out, s, 250, s.raw.size()));
+		const double jr = Rms(RawRotErr(s, 250, s.raw.size())) / Rms(RotErr(r.out, s, 250, s.raw.size()));
+		PoseStabilizer st2 = Single(c);
+		Series s2 = Generate(HandMotion, UniformTimes(5.0, 500), Noise(), 111);
+		Result r2 = Run(st2, DeviceRightController, s2);
+		const double lp = EffectivePositionLagMs(r2.out, HandMotion, s2, 500, s2.raw.size()), lr = EffectiveRotationLagMs(r2.out, HandMotion, s2, 500, s2.raw.size());
+		CHECK(r2.stats.positionSpikesRejected == 0 && r2.stats.rotationSpikesRejected == 0 && CountEvents(r2, EvPositionSpikeHeld | EvRotationSpikeHeld) == 0, "%s: false outliers in fast motion", p.name);
+		double leak[2];
+		int k = 0;
+		for (double mag : {0.06, 0.10}) {
+			PoseStabilizer st3 = Single(c);
+			Series s3 = Generate([](double) { return StaticTruth(); }, UniformTimes(3.0, 500), Noise(), 120);
+			AddPositionOffset(s3, 750, 6, {mag, 0, 0});
+			Result r3 = Run(st3, DeviceRightController, s3);
+			leak[k++] = MaxOf(PosErr(r3.out, s3, 740, 800)) * 100;
 		}
-		double lag[4];
-		for (int dev = 0; dev < 2; dev++) {
-			const DeviceParams& dp = dev == 0 ? h : c;
-			TruthFn fn = dev == 0 ? TruthFn([](double t) {
-				Truth tr; const double w = 2.0 * kPi * 0.8; tr.pos = {0.05 * std::sin(w * t), 1.7, 0}; tr.vel = {0.05 * w * std::cos(w * t), 0, 0};
-				const double A = Deg(70), wr = 2.0 * kPi * 0.7; tr.rot = FromAxisAngle({0, 1, 0}, A * std::sin(wr * t)); tr.angVel = {0, A * wr * std::cos(wr * t), 0}; return tr; })
-			                      : TruthFn(HandMotion);
-			PoseStabilizer st = Single(dp, dev == 0 ? DeviceHmd : DeviceRightController);
-			Series s = Generate(fn, UniformTimes(5.0, 500), Noise(), 110 + dev);
-			Result r = Run(st, dev == 0 ? DeviceHmd : DeviceRightController, s);
-			lag[dev * 2] = EffectivePositionLagMs(r.out, fn, s, 500, s.raw.size());
-			lag[dev * 2 + 1] = EffectiveRotationLagMs(r.out, fn, s, 500, s.raw.size());
-			CHECK(r.stats.positionSpikesRejected == 0 && r.stats.rotationSpikesRejected == 0, "%s: false outliers in motion", p.name);
-		}
-		std::printf("  %-9s | %5.1fx / %5.1fx            | %5.1fx / %5.1fx            | %.1f / %.1f,  %.1f / %.1f\n", p.name, jh[0], jh[1], jc[0], jc[1], lag[0], lag[1], lag[2], lag[3]);
-		CHECK(lag[0] < 12.0 && lag[1] < 12.0, "%s HMD lag too high", p.name);
+		std::printf("  %-20s | %6.1fx / %5.1fx               | %5.1f / %5.1f                    | %5.1f cm                  | %5.2f cm\n", p.name, jp, jr, lp, lr, leak[0], leak[1]);
+		CHECK(leak[1] < 1.0, "%s: 10 cm controller spike leaks %.1f cm", p.name, leak[1]);
+		CHECK(lp < 8.0 && lr < 14.0, "%s: lag too high", p.name);
 	}
+	std::printf("  headset (all profiles): added latency 0 ms for accepted samples (position and rotation pass through unmodified); 10 cm / 12 ms spike leaks 0.16 cm (see H1)\n");
+	std::printf("  NOTE: spikes smaller than the profile threshold (Responsive 6 cm, Dream Air 4.8 cm, Steady 3.8 cm, plus allowances) are not rejected; they are only low-pass filtered, and One Euro lets a short jump through almost at full size (see docs).\n");
 }
-
 
 // ---------------------------------------------------------------- tracking validity transitions
 
@@ -1057,6 +1098,673 @@ static void TestIntensity() {
 	CHECK(red > 1.0 && red < 3.0, "intensity 0.05 should be a very light filter");
 }
 
+
+// ================================================================ headset spike rejection (no continuous smoothing)
+
+// Mirrors the headset defaults of PoseSmoothingDeviceConfig: continuous filters OFF, spike rejection only.
+static DeviceParams HeadsetSpikeParams() {
+	DeviceParams d;
+	d.enable = true;
+	d.pos.filter = false;
+	d.rot.filter = false;
+	d.pos.outlierStrength = 0.8;
+	d.rot.outlierStrength = 0.7;
+	d.outlierPersistSec = 0.1;
+	d.blendAfterLoss = false;
+	d.maxPredictionSec = 0.0;
+	d.maxAcceleration = 20.0;
+	d.maxAngularAcceleration = 30.0;
+	return d;
+}
+
+// Ordinary but lively head motion: lean 0.5 m/s, yaw up to 300 deg/s.
+static Truth HeadWalk(double t) {
+	const double u = t - 100.0;
+	Truth tr;
+	const double w = 2.0 * kPi * 0.4, A = 0.20;
+	tr.pos = {A * std::sin(w * u), 1.7, 0.1 * std::sin(0.7 * w * u)};
+	tr.vel = {A * w * std::cos(w * u), 0, 0.1 * 0.7 * w * std::cos(0.7 * w * u)};
+	const double wr = 2.0 * kPi * 0.5, ya = Deg(95);
+	tr.rot = FromAxisAngle({0, 1, 0}, ya * std::sin(wr * u));
+	tr.angVel = {0, ya * wr * std::cos(wr * u), 0};
+	return tr;
+}
+
+// Energetic head motion: 1.6 m/s translation and about 570 deg/s rotation.
+static Truth HeadFast(double t) {
+	const double u = t - 100.0;
+	Truth tr;
+	const double w = 2.0 * kPi * 1.0, A = 0.25;
+	tr.pos = {A * std::sin(w * u), 1.7, 0};
+	tr.vel = {A * w * std::cos(w * u), 0, 0};
+	const double ya = Deg(90);
+	tr.rot = FromAxisAngle({0, 1, 0}, ya * std::sin(w * u));
+	tr.angVel = {0, ya * w * std::cos(w * u), 0};
+	return tr;
+}
+
+static void TestHeadsetSpikeRejection() {
+	Header("H1. headset: transient sideways jump (10 cm) followed by return is never published");
+	struct Case { const char* name; double dtMs; bool moving; };
+	const Case cases[] = {{"1 sample (2 ms), head still", 2, false}, {"12 ms (6 samples), head still", 12, false}, {"30 ms, head still", 30, false}, {"80 ms, head still", 80, false},
+		{"2 ms, head moving", 2, true}, {"30 ms, head moving", 30, true}, {"80 ms, head moving", 80, true}};
+	for (const Case& cs : cases) {
+		PoseStabilizer st = Single(HeadsetSpikeParams(), DeviceHmd);
+		const TruthFn fn = cs.moving ? TruthFn(HeadWalk) : TruthFn([](double) { return StaticTruth({0, 1.7, 0}); });
+		Series s = Generate(fn, UniformTimes(3.0, 500), Noise(), 200);
+		const size_t first = 750, count = (size_t)(cs.dtMs / 2.0);
+		AddPositionOffset(s, first, count, {0.10, 0, 0});
+		Result r = Run(st, DeviceHmd, s);
+		const double worst = MaxOf(PosErr(r.out, s, first, first + count + 40)) * 100;
+		bool exactAfter = true;
+		for (size_t i = first + count + 1; i < s.raw.size(); i++) exactAfter &= SamePosition(r.out[i], s.raw[i]);
+		std::printf("  %-34s leak into output: %.2f cm (raw error 10 cm); spikes rejected %u, relocations %u; exact raw afterwards: %s\n", cs.name, worst,
+			r.stats.positionSpikesRejected, r.stats.positionRelocations, exactAfter ? "yes" : "NO");
+		CHECK(worst < 1.6, "%s: spike leaked %.2f cm", cs.name, worst);
+		CHECK(r.stats.positionSpikesRejected == 1 && r.stats.positionRelocations == 0, "%s: spike not classified as a rejected spike", cs.name);
+		CHECK(exactAfter, "%s: after the spike the output must equal the raw pose exactly (nothing blended back)", cs.name);
+	}
+
+	Header("H2. headset: persistent relocation is accepted, in one step, after the confirmation time");
+	{
+		PoseStabilizer st = Single(HeadsetSpikeParams(), DeviceHmd);
+		Series s = Generate([](double) { return StaticTruth({0, 1.7, 0}); }, UniformTimes(3.0, 500), Noise(), 201);
+		const size_t at = 750;
+		AddPositionOffset(s, at, s.raw.size() - at, {0.10, 0, 0});
+		for (size_t i = at; i < s.raw.size(); i++) s.truth[i].pos.x += 0.10;
+		Result r = Run(st, DeviceHmd, s);
+		size_t adopt = 0;
+		for (size_t i = at; i < s.raw.size(); i++) if (SamePosition(r.out[i], s.raw[i])) { adopt = i; break; }
+		const double ms = (adopt - at) * 2.0;
+		int bigSteps = 0;
+		double maxStep = 0;
+		for (size_t i = at - 3; i + 1 < s.raw.size(); i++) {
+			const double d = std::fabs(r.out[i + 1].position.x - r.out[i].position.x);
+			maxStep = std::max(maxStep, d);
+			if (d > 0.02) bigSteps++;
+		}
+		bool exactAfter = true;
+		for (size_t i = adopt; i < s.raw.size(); i++) exactAfter &= SamePosition(r.out[i], s.raw[i]);
+		std::printf("  10 cm persistent move: accepted after %.0f ms (confirmation 100 ms), %d step(s) above 2 cm (largest %.1f cm), exact raw afterwards: %s\n", ms, bigSteps,
+			maxStep * 100, exactAfter ? "yes" : "NO");
+		CHECK(adopt > 0 && ms >= 100.0 && ms <= 130.0, "acceptance time %.0f ms outside [100,130]", ms);
+		CHECK(bigSteps == 1 && maxStep > 0.09, "a relocation must be adopted in a single step, not blended");
+		CHECK(exactAfter, "after acceptance the output must equal the raw pose");
+		CHECK(r.stats.positionRelocations == 1, "relocations %u", r.stats.positionRelocations);
+	}
+
+	Header("H3/H4. headset: genuine fast head movement is untouched; with filters off every accepted sample is the raw sample (zero added latency)");
+	for (int variant = 0; variant < 3; variant++) {
+		PoseStabilizer st = Single(HeadsetSpikeParams(), DeviceHmd);
+		const char* names[] = {"clean sensor", "noisy sensor (3 mm, 10 cm/s)", "noisy + 90 Hz stair-stepped"};
+		Noise nz;
+		if (variant) { nz.posSigma = 0.003; nz.velSigma = 0.10; nz.rotSigmaDeg = 0.15; }
+		Series s = Generate(HeadFast, UniformTimes(5.0, 500), nz, 210 + variant);
+		if (variant == 2) {
+			Sample held = s.raw[0];
+			double next = s.raw[0].time;
+			for (size_t i = 0; i < s.raw.size(); i++) {
+				if (s.raw[i].time >= next) { held = s.raw[i]; next += 1.0 / 90.0; }
+				const double tt = s.raw[i].time;
+				s.raw[i] = held;
+				s.raw[i].time = tt;
+			}
+		}
+		Result r = Run(st, DeviceHmd, s);
+		bool posExact = true, velExact = true;
+		double worstRot = 0;
+		for (size_t i = 0; i < s.raw.size(); i++) {
+			posExact &= SamePosition(r.out[i], s.raw[i]);
+			velExact &= std::memcmp(&r.out[i].velocity, &s.raw[i].velocity, sizeof(Vec3)) == 0;
+			worstRot = std::max(worstRot, AngleBetween(r.out[i].rotation, s.raw[i].rotation));
+		}
+		const int events = CountEvents(r, EvPositionSpikeHeld | EvRotationSpikeHeld | EvPositionRelocation | EvRotationRelocation | EvVelocityOverride | EvAngularVelocityOverride);
+		std::printf("  %-30s peak 1.6 m/s, 570 deg/s: samples held/overridden %d; position identical to raw: %s; velocity identical: %s; rotation differs by %.1e rad\n", names[variant],
+			events, posExact ? "yes" : "NO", velExact ? "yes" : "NO", worstRot);
+		CHECK(events == 0, "%s: genuine head movement was flagged %d times", names[variant], events);
+		CHECK(posExact && velExact, "%s: position/velocity must be passed through bit for bit", names[variant]);
+		CHECK(worstRot < 1e-6, "%s: rotation must be passed through", names[variant]);
+	}
+
+	Header("H5. headset: position and rotation are rejected independently");
+	{
+		PoseStabilizer st = Single(HeadsetSpikeParams(), DeviceHmd);
+		Series s = Generate(HeadWalk, UniformTimes(3.0, 500), Noise(), 220);
+		AddPositionOffset(s, 750, 10, {0.10, 0, 0});  // position spike only
+		Result r = Run(st, DeviceHmd, s);
+		double rotDiff = 0;
+		for (size_t i = 0; i < s.raw.size(); i++) rotDiff = std::max(rotDiff, AngleBetween(r.out[i].rotation, s.raw[i].rotation));
+		CHECK(r.stats.positionSpikesRejected == 1 && r.stats.rotationSpikesRejected == 0, "position spike must not touch the rotation channel");
+		CHECK(rotDiff < 1e-6, "rotation must stay the raw rotation during a position spike");
+		std::printf("  position spike: rotation channel untouched (max difference %.1e rad), position spikes %u, rotation spikes %u\n", rotDiff, r.stats.positionSpikesRejected,
+			r.stats.rotationSpikesRejected);
+
+		PoseStabilizer st2 = Single(HeadsetSpikeParams(), DeviceHmd);
+		Series s2 = Generate(HeadWalk, UniformTimes(3.0, 500), Noise(), 221);
+		for (size_t i = 750; i < 760; i++) s2.raw[i].rotation = Normalize(Multiply(FromAxisAngle({0.2, 1, 0.1}, Deg(25)), s2.raw[i].rotation));  // rotation spike only
+		Result r2 = Run(st2, DeviceHmd, s2);
+		bool posExact = true;
+		for (size_t i = 0; i < s2.raw.size(); i++) posExact &= SamePosition(r2.out[i], s2.raw[i]);
+		const double rotWorst = MaxOf(RotErr(r2.out, s2, 750, 800)) * 180 / kPi;
+		CHECK(r2.stats.rotationSpikesRejected == 1 && r2.stats.positionSpikesRejected == 0, "rotation spike must not touch the position channel");
+		CHECK(posExact, "position must stay the raw position during a rotation spike");
+		CHECK(rotWorst < 5.0, "rotation spike leaked %.2f deg", rotWorst);
+		std::printf("  25 deg rotation spike: position channel untouched: %s; rotation error during spike %.2f deg; position spikes %u, rotation spikes %u\n", posExact ? "yes" : "NO", rotWorst,
+			r2.stats.positionSpikesRejected, r2.stats.rotationSpikesRejected);
+	}
+
+	Header("H6. ROOT CAUSE regression: the old headset setting (strength 0.4) could not reject a 10 cm jump");
+	{
+		std::printf("  threshold floors: strength 0.4 -> %.1f cm, 0.7 -> %.1f cm, 0.8 -> %.1f cm, 0.9 -> %.1f cm (rotation 0.7 -> %.1f deg)\n", PositionOutlierFloor(0.4) * 100,
+			PositionOutlierFloor(0.7) * 100, PositionOutlierFloor(0.8) * 100, PositionOutlierFloor(0.9) * 100, RotationOutlierFloor(0.7) * 180 / kPi);
+		CHECK(std::fabs(PositionOutlierFloor(0.4) - 0.1194) < 0.0005, "0.4 floor");
+		CHECK(std::fabs(PositionOutlierFloor(0.8) - 0.0476) < 0.0005, "0.8 floor");
+		CHECK(std::fabs(RotationOutlierFloor(0.7) * 180 / kPi - 7.98) < 0.05, "rotation 0.7 floor");
+		for (double strength : {0.4, 0.8}) {
+			DeviceParams p = HeadsetSpikeParams();
+			p.pos.outlierStrength = strength;
+			PoseStabilizer st = Single(p, DeviceHmd);
+			Series s = Generate([](double) { return StaticTruth({0, 1.7, 0}); }, UniformTimes(3.0, 500), Noise(), 230);
+			AddPositionOffset(s, 750, 6, {0.10, 0, 0});
+			Result r = Run(st, DeviceHmd, s);
+			const double worst = MaxOf(PosErr(r.out, s, 750, 800)) * 100;
+			std::printf("  strength %.1f: 10 cm / 12 ms spike -> output error %.1f cm\n", strength, worst);
+			if (strength < 0.5) {
+				CHECK(worst > 9.0, "documented defect: the old threshold passes a 10 cm spike");
+			} else {
+				CHECK(worst < 1.0, "new default must reject it");
+			}
+		}
+	}
+
+	Header("H7. continuous filtering is NOT required for rejection: same result with the low-pass filters on or off");
+	for (int filters = 0; filters < 2; filters++) {
+		DeviceParams p = HeadsetSpikeParams();
+		p.pos.filter = p.rot.filter = filters == 1;
+		PoseStabilizer st = Single(p, DeviceHmd);
+		Series s = Generate([](double) { return StaticTruth({0, 1.7, 0}); }, UniformTimes(3.0, 500), Noise(), 231);
+		AddPositionOffset(s, 750, 6, {0.10, 0, 0});
+		for (size_t i = 900; i < 906; i++) s.raw[i].rotation = Normalize(Multiply(FromAxisAngle({0, 1, 0}, Deg(25)), s.raw[i].rotation));
+		Result r = Run(st, DeviceHmd, s);
+		const double worstPos = MaxOf(PosErr(r.out, s, 750, 800)) * 100;
+		const double worstRot = MaxOf(RotErr(r.out, s, 900, 950)) * 180 / kPi;
+		std::printf("  filterPosition/filterRotation %s: position leak %.2f cm, rotation leak %.2f deg, rejected %u+%u\n", filters ? "ON " : "OFF", worstPos, worstRot,
+			r.stats.positionSpikesRejected, r.stats.rotationSpikesRejected);
+		CHECK(worstPos < 1.0 && worstRot < 2.0, "rejection must work with filters %s", filters ? "on" : "off");
+		CHECK(r.stats.positionSpikesRejected == 1 && r.stats.rotationSpikesRejected == 1, "spikes must be rejected with filters %s", filters ? "on" : "off");
+	}
+
+	Header("H8. headset: a velocity glitch accompanying the position spike does not reach SteamVR (it would be extrapolated)");
+	for (int validate = 0; validate < 2; validate++) {
+		DeviceParams p = HeadsetSpikeParams();
+		p.validateVelocity = validate == 1;
+		PoseStabilizer st = Single(p, DeviceHmd);
+		Series s = Generate([](double) { return StaticTruth({0, 1.7, 0}); }, UniformTimes(3.0, 500), Noise(), 232);
+		for (size_t i = 750; i < 760; i++) s.raw[i].velocity = {6.0, 0, 0};  // velocity glitch only, position is fine
+		Result r = Run(st, DeviceHmd, s);
+		double maxV = 0;
+		for (size_t i = 750; i < 800; i++) maxV = std::max(maxV, Length(r.out[i].velocity));
+		std::printf("  velocity validation %s: published velocity peak %.2f m/s (raw glitch 6 m/s); overrides %u\n", validate ? "ON " : "OFF", maxV, r.stats.velocityOverrides);
+		if (validate) CHECK(maxV < 0.5 && r.stats.velocityOverrides >= 1, "velocity glitch reached SteamVR");
+		else CHECK(maxV > 5.0, "control: without validation the glitch is published");
+	}
+
+	Header("H9. headset: degraded device velocity (zero) does not cause false rejection of fast head movement");
+	{
+		PoseStabilizer st = Single(HeadsetSpikeParams(), DeviceHmd);
+		Series s = Generate(HeadFast, UniformTimes(5.0, 500), Noise(), 233);
+		for (auto& sm : s.raw) { sm.velocity = {}; sm.angularVelocity = {}; }
+		Result r = Run(st, DeviceHmd, s);
+		const int held = CountEvents(r, EvPositionSpikeHeld | EvRotationSpikeHeld);
+		std::printf("  zero velocity reported, 1.6 m/s / 570 deg/s head motion: %d samples held out\n", held);
+		CHECK(held == 0, "velocity-less fast head motion was flagged %d times", held);
+	}
+}
+
+// ================================================================ controllers
+
+static void TestControllerBehaviours() {
+	Header("C1. controller: jitter reduction during slow aiming movement");
+	{
+		auto aim = [](double t) {
+			Truth tr;
+			const double u = t - 100.0;
+			tr.pos = {0.10 * u, 1.3, -0.3};
+			tr.vel = {0.10, 0, 0};
+			tr.rot = FromAxisAngle({0, 1, 0}, Deg(6) * u);
+			tr.angVel = {0, Deg(6), 0};
+			return tr;
+		};
+		Noise nz;
+		nz.posSigma = 0.001;
+		nz.rotSigmaDeg = 0.2;
+		DeviceParams p = ControllerParams();
+		p.pos.minCutoffHz = 1.5; p.pos.beta = 50; p.rot.minCutoffHz = 2.0; p.rot.beta = 5; p.pos.outlierStrength = p.rot.outlierStrength = 0.7;
+		PoseStabilizer st = Single(p);
+		Series s = Generate(aim, UniformTimes(5.0, 500), nz, 240);
+		Result r = Run(st, DeviceRightController, s);
+		// jitter = RMS of the second difference (removes the smooth motion), in mm and deg
+		auto second = [&](auto get) {
+			std::vector<double> v;
+			for (size_t i = 250; i + 2 < s.raw.size(); i++) v.push_back(get(i) - 2 * get(i + 1) + get(i + 2));
+			return Rms(v);
+		};
+		const double rawP = second([&](size_t i) { return s.raw[i].position.x; }), outP = second([&](size_t i) { return r.out[i].position.x; });
+		const double rawA = second([&](size_t i) { return 2 * std::asin(s.raw[i].rotation.y) * 180 / kPi; }), outA = second([&](size_t i) { return 2 * std::asin(r.out[i].rotation.y) * 180 / kPi; });
+		const double lag = EffectivePositionLagMs(r.out, aim, s, 300, s.raw.size());
+		std::printf("  slow aim (10 cm/s, 6 deg/s): position jitter x%.1f, rotation jitter x%.1f, effective lag %.1f ms\n", rawP / outP, rawA / outA, lag);
+		CHECK(rawP / outP > 2.5 && rawA / outA > 2.5, "moving jitter not reduced");
+		CHECK(r.stats.positionSpikesRejected == 0 && r.stats.rotationSpikesRejected == 0, "false outlier in slow movement");
+	}
+
+	Header("C2. controller: after a rejected spike during motion the output does not snap to catch up");
+	{
+		PoseStabilizer st = Single(ControllerParams());
+		auto fn = [](double t) { Truth tr; tr.pos = {1.0 * (t - 100.0), 1.2, 0}; tr.vel = {1.0, 0, 0}; return tr; };
+		Series s = Generate(fn, UniformTimes(3.0, 500), Noise(), 241);
+		AddPositionOffset(s, 750, 12, {0.15, 0.05, 0});
+		Result r = Run(st, DeviceRightController, s);
+		double worstStep = 0;
+		for (size_t i = 740; i < 830; i++) worstStep = std::max(worstStep, Length({r.out[i + 1].position.x - r.out[i].position.x, r.out[i + 1].position.y - r.out[i].position.y, r.out[i + 1].position.z - r.out[i].position.z}));
+		const double leak = MaxOf(PosErr(r.out, s, 750, 830)) * 100;
+		std::printf("  1 m/s motion, 15 cm / 24 ms spike: worst step %.1f mm/tick (true motion 2 mm/tick), worst error vs truth %.1f cm\n", worstStep * 1000, leak);
+		CHECK(worstStep < 0.006, "snap after the spike: %.1f mm/tick", worstStep * 1000);
+		CHECK(leak < 2.5, "spike leaked into controller output (%.1f cm)", leak);
+		CHECK(r.stats.positionSpikesRejected == 1, "spike not rejected");
+	}
+
+	Header("C3. controller: velocity validation (SteamVR extrapolates published poses with the published velocity)");
+	{
+		for (int validate = 0; validate < 2; validate++) {
+			DeviceParams p = ControllerParams();
+			p.validateVelocity = validate == 1;
+			p.filterVelocity = false;  // show the effect without the smoothing that would hide a short glitch
+			PoseStabilizer st = Single(p);
+			Series s = Generate([](double) { return StaticTruth(); }, UniformTimes(3.0, 500), Noise(), 242);
+			for (size_t i = 750; i < 758; i++) s.raw[i].velocity = {0, 0, -8.0};
+			Result r = Run(st, DeviceRightController, s);
+			double maxV = 0;
+			for (size_t i = 750; i < 800; i++) maxV = std::max(maxV, Length(r.out[i].velocity));
+			// what SteamVR would draw 30 ms ahead
+			std::printf("  validation %s: published velocity peak %.2f m/s -> SteamVR 30 ms extrapolation error %.1f cm (position itself is steady)\n", validate ? "ON " : "OFF", maxV, maxV * 0.03 * 100);
+			if (validate) CHECK(maxV < 0.5, "velocity glitch published");
+			else CHECK(maxV > 5.0, "control case");
+		}
+		PoseStabilizer st = Single(ControllerParams());
+		Series s = Generate(HandMotion, UniformTimes(4.0, 500), Noise(), 243);
+		Result r = Run(st, DeviceRightController, s);
+		std::printf("  genuine fast motion: velocity overrides %u / %u (must be 0)\n", r.stats.velocityOverrides, r.stats.angularVelocityOverrides);
+		CHECK(r.stats.velocityOverrides == 0 && r.stats.angularVelocityOverrides == 0, "false velocity override in genuine motion");
+	}
+
+	Header("C4. controller: published velocity and rotation are consistent with each other");
+	{
+		auto fn = [](double t) {
+			Truth tr;
+			const double u = t - 100.0;
+			tr.pos = {0.8 * u, 1.2, 0};
+			tr.vel = {0.8, 0, 0};
+			tr.rot = FromAxisAngle({0, 1, 0}, Deg(40) * u);
+			tr.angVel = {0, Deg(40), 0};
+			return tr;
+		};
+		PoseStabilizer st = Single(ControllerParams());
+		Series s = Generate(fn, UniformTimes(4.0, 500), Noise(), 244);
+		Result r = Run(st, DeviceRightController, s);
+		std::vector<double> dv, dw;
+		for (size_t i = 500; i + 25 < s.raw.size(); i += 5) {
+			const double dt = s.raw[i + 25].time - s.raw[i].time;
+			const double vFd = (r.out[i + 25].position.x - r.out[i].position.x) / dt;
+			dv.push_back(std::fabs(vFd - r.out[i + 12].velocity.x));
+			const Vec3 rv = {0, 0, 0};
+			(void)rv;
+			const double angFd = AngleBetween(r.out[i + 25].rotation, r.out[i].rotation) / dt;
+			dw.push_back(std::fabs(angFd - Length(r.out[i + 12].angularVelocity)));
+		}
+		double mv = 0, mw = 0;
+		for (double x : dv) mv += x;
+		for (double x : dw) mw += x;
+		mv /= dv.size();
+		mw /= dw.size();
+		std::printf("  published velocity vs finite difference of published position: mean difference %.3f m/s (at 0.8 m/s); angular: %.3f rad/s (at 0.70 rad/s)\n", mv, mw);
+		CHECK(mv < 0.05, "linear velocity inconsistent with published motion");
+		CHECK(mw < 0.05, "angular velocity inconsistent with published rotation");
+	}
+
+	Header("C5. controller: degraded velocity (zero) and a 6 m/s whip do not cause false holds (strength 0.7)");
+	{
+		auto whip = [](double t) {
+			Truth tr;
+			const double w = 2.0 * kPi * 2.0, A = 0.48;  // 6 m/s peak
+			tr.pos = {A * std::sin(w * t), 1.2, 0};
+			tr.vel = {A * w * std::cos(w * t), 0, 0};
+			return tr;
+		};
+		for (int zeroVel = 0; zeroVel < 2; zeroVel++) {
+			PoseStabilizer st = Single(ControllerParams());
+			Series s = Generate(whip, UniformTimes(4.0, 500), Noise(), 245 + zeroVel);
+			if (zeroVel) for (auto& sm : s.raw) { sm.velocity = {}; sm.angularVelocity = {}; }
+			Result r = Run(st, DeviceRightController, s);
+			const int held = CountEvents(r, EvPositionSpikeHeld);
+			std::printf("  6 m/s whip, velocity %s: %d samples held, effective lag %.1f ms\n", zeroVel ? "reported as ZERO" : "accurate", held, EffectivePositionLagMs(r.out, whip, s, 300, s.raw.size()));
+			CHECK(held == 0, "whip flagged %d times", held);
+		}
+	}
+
+	Header("C6. controller: duplicate and backwards timestamps are counted and never freeze or corrupt the output");
+	{
+		PoseStabilizer st = Single(ControllerParams());
+		Series s = Generate([](double t) { Truth tr; tr.pos = {0.5 * (t - 100.0), 1.2, 0}; tr.vel = {0.5, 0, 0}; return tr; }, UniformTimes(3.0, 500), Noise(), 246);
+		Result r;
+		for (size_t i = 0; i < s.raw.size(); i++) {
+			Sample sm = s.raw[i];
+			if (i % 50 == 25 && i > 100) sm.time = s.raw[i - 1].time;          // duplicate
+			if (i % 120 == 60 && i > 100) sm.time = s.raw[i].time - 0.005;      // 5 ms backwards
+			Output o;
+			st.Update(DeviceRightController, sm, o);
+			r.out.push_back(o);
+		}
+		const Stats stt = st.GetStats(DeviceRightController);
+		const double worst = MaxOf(PosErr(r.out, s, 200, s.raw.size())) * 100;
+		std::printf("  duplicates %u, backwards %u; worst error vs truth %.2f cm\n", stt.duplicateTimestamps, stt.outOfOrderTimestamps, worst);
+		CHECK(stt.duplicateTimestamps > 5 && stt.outOfOrderTimestamps > 5, "timestamp anomalies not counted");
+		CHECK(worst < 1.5, "timestamp anomalies disturbed the output (%.2f cm)", worst);
+	}
+}
+
+// ================================================================ common-mode: transient vs persistent
+
+static void TestCommonModeTransient() {
+	Header("M1. HMD + both controllers jump together (rigid transform, 10 cm + 10 deg) for 30 ms and return: nothing reaches the output");
+	for (int persistent = 0; persistent < 2; persistent++) {
+		PoseStabilizer st = MakeStabilizer(HeadsetSpikeParams(), ControllerParams(), ControllerParams(), true);
+		auto times = UniformTimes(3.0, 500);
+		const Vec3 hmdP = {0, 1.7, 0}, lP = {-0.25, 1.3, -0.35}, rP = {0.25, 1.3, -0.35};
+		Series sh = Generate([&](double) { return StaticTruth(hmdP); }, times, Noise(), 250);
+		Series sl = Generate([&](double) { return StaticTruth(lP); }, times, Noise(), 251);
+		Series sr = Generate([&](double) { return StaticTruth(rP); }, times, Noise(), 252);
+		const Rigid w = {FromAxisAngle({0, 1, 0}, Deg(10)), {0.10, 0.0, 0.0}};
+		const size_t at = 750, len = persistent ? times.size() - at : 15;
+		auto apply = [&](Series& s) {
+			for (size_t i = at; i < at + len && i < s.raw.size(); i++) {
+				const Vec3 rp = Rotate(w.rotation, s.raw[i].position);
+				s.raw[i].position = {rp.x + w.translation.x, rp.y + w.translation.y, rp.z + w.translation.z};
+				s.raw[i].rotation = Normalize(Multiply(w.rotation, s.raw[i].rotation));
+				if (persistent) {
+					const Vec3 tp = Rotate(w.rotation, s.truth[i].pos);
+					s.truth[i].pos = {tp.x + w.translation.x, tp.y + w.translation.y, tp.z + w.translation.z};
+					s.truth[i].rot = Normalize(Multiply(w.rotation, s.truth[i].rot));
+				}
+			}
+		};
+		apply(sh); apply(sl); apply(sr);
+		std::vector<Output> oh, ol, orr;
+		for (size_t i = 0; i < times.size(); i++) {
+			Output a, b, c;
+			st.Update(DeviceHmd, sh.raw[i], a);
+			st.Update(DeviceLeftController, sl.raw[i], b);
+			st.Update(DeviceRightController, sr.raw[i], c);
+			oh.push_back(a); ol.push_back(b); orr.push_back(c);
+		}
+		Result rh{oh, st.GetStats(DeviceHmd)}, rl{ol, st.GetStats(DeviceLeftController)}, rr{orr, st.GetStats(DeviceRightController)};
+		double worstH = 0, worstL = 0, worstR = 0, worstRel = 0;
+		const size_t endCheck = persistent ? at + 15 : times.size();   // transient: check the whole run
+		for (size_t i = at - 2; i < endCheck; i++) {
+			worstH = std::max(worstH, Length({oh[i].position.x - sh.truth[i].pos.x, oh[i].position.y - sh.truth[i].pos.y, oh[i].position.z - sh.truth[i].pos.z}));
+			worstL = std::max(worstL, Length({ol[i].position.x - sl.truth[i].pos.x, ol[i].position.y - sl.truth[i].pos.y, ol[i].position.z - sl.truth[i].pos.z}));
+			worstR = std::max(worstR, Length({orr[i].position.x - sr.truth[i].pos.x, orr[i].position.y - sr.truth[i].pos.y, orr[i].position.z - sr.truth[i].pos.z}));
+		}
+		for (size_t i = at - 2; i < times.size(); i++) {
+			const Vec3 d = {ol[i].position.x - oh[i].position.x, ol[i].position.y - oh[i].position.y, ol[i].position.z - oh[i].position.z};
+			const Vec3 rel = Rotate(Conjugate(oh[i].rotation), d);
+			const Vec3 exp = {lP.x - hmdP.x, lP.y - hmdP.y, lP.z - hmdP.z};
+			worstRel = std::max(worstRel, Length({rel.x - exp.x, rel.y - exp.y, rel.z - exp.z}));
+		}
+		const Stats hs = st.GetStats(DeviceHmd);
+		if (!persistent) {
+			std::printf("  TRANSIENT (30 ms): output error vs truth: HMD %.2f cm, left %.2f cm, right %.2f cm; HMD-left relative error %.1f mm; common-mode accepted %u, controller holds %u/%u\n",
+				worstH * 100, worstL * 100, worstR * 100, worstRel * 1000, hs.commonModeEvents, rl.stats.commonModeHolds, rr.stats.commonModeHolds);
+			CHECK(worstH < 0.012 && worstL < 0.012 && worstR < 0.012, "transient common-mode glitch leaked (%.2f/%.2f/%.2f cm)", worstH * 100, worstL * 100, worstR * 100);
+			CHECK(worstRel < 0.006, "devices diverged from each other during the transient (%.1f mm)", worstRel * 1000);
+			CHECK(hs.commonModeEvents == 0, "a transient glitch must not be accepted as a tracking-space change");
+			CHECK(rl.stats.commonModeHolds > 0 && rr.stats.commonModeHolds > 0, "controllers that moved with the headset must have been held");
+		} else {
+			size_t adopt = 0;
+			for (size_t i = at; i < times.size(); i++) if (Length({oh[i].position.x - sh.truth[i].pos.x, oh[i].position.y - sh.truth[i].pos.y, oh[i].position.z - sh.truth[i].pos.z}) < 0.005) { adopt = i; break; }
+			std::printf("  PERSISTENT: accepted by all devices after %.0f ms (headset confirmation 100 ms); HMD-left relative error %.1f mm throughout; common-mode events %u\n", (adopt - at) * 2.0,
+				worstRel * 1000, hs.commonModeEvents);
+			CHECK(adopt > 0 && (adopt - at) * 2.0 >= 100.0 && (adopt - at) * 2.0 <= 140.0, "persistent shift accepted at the wrong time");
+			CHECK(worstRel < 0.006, "devices diverged while adopting the new tracking space (%.1f mm)", worstRel * 1000);
+			CHECK(hs.commonModeEvents == 1, "tracking-space change not accepted exactly once");
+			CHECK(Length({orr.back().position.x - sr.truth.back().pos.x, orr.back().position.y - sr.truth.back().pos.y, orr.back().position.z - sr.truth.back().pos.z}) < 0.005, "controller did not follow the new space");
+		}
+	}
+
+	Header("M2. only the headset glitches (controllers fine): headset spike rejected, controllers unaffected; only a controller glitches: headset unaffected");
+	{
+		PoseStabilizer st = MakeStabilizer(HeadsetSpikeParams(), ControllerParams(), ControllerParams(), true);
+		auto times = UniformTimes(3.0, 500);
+		Series sh = Generate([](double) { return StaticTruth({0, 1.7, 0}); }, times, Noise(), 253);
+		Series sl = Generate([](double) { return StaticTruth({-0.25, 1.3, -0.35}); }, times, Noise(), 254);
+		Series sr = Generate([](double) { return StaticTruth({0.25, 1.3, -0.35}); }, times, Noise(), 255);
+		AddPositionOffset(sh, 750, 10, {0.10, 0, 0});    // headset only
+		AddPositionOffset(sr, 1100, 10, {0.12, 0.05, 0}); // right controller only
+		std::vector<Output> oh, ol, orr;
+		for (size_t i = 0; i < times.size(); i++) {
+			Output a, b, c;
+			st.Update(DeviceHmd, sh.raw[i], a); st.Update(DeviceLeftController, sl.raw[i], b); st.Update(DeviceRightController, sr.raw[i], c);
+			oh.push_back(a); ol.push_back(b); orr.push_back(c);
+		}
+		Result rh{oh, {}}, rl{ol, {}}, rr{orr, {}};
+		const double hLeak = MaxOf(PosErr(rh.out, sh, 740, 800)) * 100, rLeak = MaxOf(PosErr(rr.out, sr, 1090, 1150)) * 100;
+		double lDev = 0, hDev = 0;
+		for (size_t i = 0; i < times.size(); i++) lDev = std::max(lDev, Length({ol[i].position.x - sl.raw[i].position.x, ol[i].position.y - sl.raw[i].position.y, ol[i].position.z - sl.raw[i].position.z}));
+		for (size_t i = 1050; i < 1200; i++) hDev = std::max(hDev, Length({oh[i].position.x - sh.raw[i].position.x, oh[i].position.y - sh.raw[i].position.y, oh[i].position.z - sh.raw[i].position.z}));
+		std::printf("  headset glitch: headset leak %.2f cm, left controller moved %.2f mm from its own raw (filtering only); controller glitch: right leak %.2f cm, headset exact raw: %s, common-mode events %u\n",
+			hLeak, lDev * 1000, rLeak, hDev == 0 ? "yes" : "NO", st.GetStats(DeviceHmd).commonModeEvents);
+		CHECK(hLeak < 1.0 && rLeak < 2.0, "isolated glitches leaked");
+		CHECK(hDev == 0, "a controller glitch must not disturb the headset");
+		CHECK(st.GetStats(DeviceHmd).commonModeEvents == 0, "isolated glitches are not tracking-space changes");
+	}
+}
+
+// ================================================================ diagnostics
+
+struct PipelineOut {
+	std::vector<PoseDiag::Frame> frames;
+};
+
+// Builds frames the way the driver bridge does: raw sample, stabilizer output (or raw), published pose.
+static PoseDiag::Frame MakeFrame(const Sample& s, const Output* o, uint32_t status, double clockMs) {
+	PoseDiag::Frame f;
+	f.time = s.time;
+	f.clockMs = clockMs;
+	f.pvrNow = s.time;
+	f.statusFlags = status;
+	f.rawPos = s.position; f.rawRot = s.rotation; f.rawVel = s.velocity; f.rawAng = s.angularVelocity;
+	const Output pub = o ? *o : Output{s.position, s.rotation, s.velocity, s.angularVelocity};
+	if (o) { f.flags |= PoseDiag::FlagStabilized; f.events = o->events; f.posInnovation = o->positionInnovation; f.posThreshold = o->positionThreshold; }
+	f.stabPos = pub.position; f.stabRot = pub.rotation; f.stabVel = pub.velocity; f.stabAng = pub.angularVelocity;
+	f.pubPos = pub.position; f.pubRot = pub.rotation; f.pubVel = pub.velocity; f.pubAng = pub.angularVelocity;
+	f.flags |= PoseDiag::FlagPublished | PoseDiag::FlagPoseValid;
+	return f;
+}
+
+static void TestDiagnostics() {
+	Header("D1. diagnostics, smoothing OFF (baseline): a raw glitch is detected, captured with context, and shows up in the published pose");
+	{
+		PoseDiag::Diagnostics dg;
+		PoseDiag::Config cfg;
+		dg.Configure(cfg);
+		Series s = Generate([](double) { return StaticTruth(); }, UniformTimes(4.0, 500), Noise(), 260);
+		AddPositionOffset(s, 1000, 6, {0.10, 0, 0});
+		for (size_t i = 0; i < s.raw.size(); i++) dg.Record(DeviceRightController, MakeFrame(s.raw[i], nullptr, 3, i * 2.0));
+		PoseDiag::Event e;
+		const bool got = dg.TryPopEvent(e);
+		CHECK(got, "no event captured for a 10 cm raw glitch");
+		if (got) {
+			const double preMs = (e.frames[e.triggerIndex].clockMs - e.frames.front().clockMs), postMs = e.frames.back().clockMs - e.frames[e.triggerIndex].clockMs;
+			std::printf("  captured: triggers %s; %zu frames, %.0f ms before and %.0f ms after the trigger; summary: %s\n", PoseDiag::DescribeTriggers(e.triggers).c_str(), e.frames.size(), preMs, postMs,
+				PoseDiag::EventSummaryLine(e, "rightController").c_str());
+			CHECK((e.triggers & PoseDiag::TrigRawJump) && (e.triggers & PoseDiag::TrigPublishedJump), "both raw and published jump expected with smoothing off");
+			CHECK(preMs >= 390 && preMs <= 410 && postMs >= 290, "capture window wrong (%.0f / %.0f ms)", preMs, postMs);
+			CHECK(std::fabs(e.frames[e.triggerIndex].rawPos.x - s.raw[1000].position.x) < 1e-9, "trigger index must point at the first glitch sample");
+			const std::string csv = PoseDiag::EventToCsv(e, "rightController");
+			size_t lines = std::count(csv.begin(), csv.end(), '\n');
+			CHECK(lines == e.frames.size() + 5, "csv has %zu lines for %zu frames", lines, e.frames.size());
+			CHECK(csv.find("raw_px") != std::string::npos && csv.find("pub_px") != std::string::npos && csv.find("status") != std::string::npos, "csv header incomplete");
+		}
+		PoseDiag::Counters c = dg.GetCounters(DeviceRightController);
+		CHECK(c.maxRawPosInnovationM > 0.09, "max raw innovation %.3f", c.maxRawPosInnovationM);
+	}
+	Header("D2. diagnostics, smoothing ON: same glitch, but the PUBLISHED pose stays clean, which is what separates 'raw input' from 'stabilizer' as the cause");
+	{
+		PoseDiag::Diagnostics dg;
+		dg.Configure(PoseDiag::Config());
+		PoseStabilizer st = Single(HeadsetSpikeParams(), DeviceHmd);
+		Series s = Generate([](double) { return StaticTruth({0, 1.7, 0}); }, UniformTimes(4.0, 500), Noise(), 261);
+		AddPositionOffset(s, 1000, 6, {0.10, 0, 0});
+		for (size_t i = 0; i < s.raw.size(); i++) {
+			Output o;
+			st.Update(DeviceHmd, s.raw[i], o);
+			dg.Record(DeviceHmd, MakeFrame(s.raw[i], &o, 3, i * 2.0));
+		}
+		PoseDiag::Event e;
+		const bool got = dg.TryPopEvent(e);
+		CHECK(got, "no event");
+		if (got) {
+			const std::string summary = PoseDiag::EventSummaryLine(e, "hmd");
+			std::printf("  triggers %s; summary: %s\n", PoseDiag::DescribeTriggers(e.triggers).c_str(), summary.c_str());
+			CHECK((e.triggers & PoseDiag::TrigRawJump) && (e.triggers & PoseDiag::TrigStabilizerEvent), "raw jump + stabilizer event expected");
+			CHECK(!(e.triggers & PoseDiag::TrigPublishedJump), "the published pose must not show the glitch");
+			CHECK(summary.find("PosSpikeHeld") != std::string::npos && summary.find("PosSpikeRejected") != std::string::npos, "stabilizer events missing in summary");
+		}
+	}
+	Header("D3. diagnostics: status-flag statistics, validity-change trigger, rest velocity noise, timestamp statistics");
+	{
+		PoseDiag::Diagnostics dg;
+		dg.Configure(PoseDiag::Config());
+		Noise nz;
+		nz.velSigma = 0.05;
+		Series s = Generate([](double) { return StaticTruth(); }, UniformTimes(3.0, 500), nz, 262);
+		for (size_t i = 0; i < s.raw.size(); i++) {
+			uint32_t status = 3;
+			if (i >= 800 && i < 850) status = 1;                      // position tracking lost, orientation fine
+			Sample sm = s.raw[i];
+			if (i == 300) sm.time = s.raw[i - 1].time;                // duplicate
+			if (i == 400) sm.time = s.raw[i - 1].time - 0.004;        // backwards
+			dg.Record(DeviceLeftController, MakeFrame(sm, nullptr, status, i * 2.0));
+		}
+		const PoseDiag::Counters c = dg.GetCounters(DeviceLeftController);
+		const double restRms = std::sqrt(c.restRawVelSumSq / std::max<uint64_t>(1, c.restSamples));
+		std::printf("  %s\n", dg.DescribeCounters(DeviceLeftController).c_str());
+		CHECK(c.positionClearWhileOrientationTracked == 50 && c.orientationClear == 0, "status counters: %llu / %llu", (unsigned long long)c.positionClearWhileOrientationTracked, (unsigned long long)c.orientationClear);
+		CHECK(c.triggerCounts[3] >= 2, "validity change not triggered (%llu)", (unsigned long long)c.triggerCounts[3]);
+		CHECK(c.duplicateTimestamps >= 1 && c.nonMonotonicTimestamps >= 1, "timestamp counters");
+		CHECK(restRms > 0.07 && restRms < 0.10, "rest velocity noise %.3f m/s should be about 0.05*sqrt(3) = 0.087", restRms);
+	}
+	Header("D4. diagnostics: cooldown merges repeated glitches into one event, the session cap is honoured, nothing is captured when disabled");
+	{
+		PoseDiag::Diagnostics dg;
+		PoseDiag::Config cfg;
+		cfg.maxEvents = 2;
+		dg.Configure(cfg);
+		Series s = Generate([](double) { return StaticTruth(); }, UniformTimes(12.0, 500), Noise(), 263);
+		for (size_t g = 0; g < 8; g++) AddPositionOffset(s, 500 + g * 500, 3, {0.10, 0, 0});  // a glitch every second
+		for (size_t i = 0; i < s.raw.size(); i++) dg.Record(DeviceRightController, MakeFrame(s.raw[i], nullptr, 3, i * 2.0));
+		PoseDiag::Event e;
+		int events = 0;
+		while (dg.TryPopEvent(e)) events++;
+		const PoseDiag::Counters c = dg.GetCounters(DeviceRightController);
+		std::printf("  8 glitches, cap 2: %d captured, %llu suppressed\n", events, (unsigned long long)c.eventsSuppressed);
+		CHECK(events == 2 && c.eventsSuppressed >= 5, "cap not honoured");
+		PoseDiag::Diagnostics off;
+		PoseDiag::Config offCfg;
+		offCfg.enable = false;
+		off.Configure(offCfg);
+		for (size_t i = 0; i < s.raw.size(); i++) off.Record(DeviceRightController, MakeFrame(s.raw[i], nullptr, 3, i * 2.0));
+		CHECK(!off.TryPopEvent(e) && off.GetCounters(DeviceRightController).frames == 0, "disabled diagnostics must record nothing");
+	}
+	Header("D5. diagnostics: the writer thread saves CSV files asynchronously");
+	{
+		namespace fs = std::filesystem;
+		const fs::path dir = fs::temp_directory_path() / ("posediag-" + std::to_string((long long)std::chrono::steady_clock::now().time_since_epoch().count()));
+		PoseDiag::Diagnostics dg;
+		dg.Configure(PoseDiag::Config());
+		dg.Start(dir.string());
+		Series s = Generate([](double) { return StaticTruth(); }, UniformTimes(6.0, 500), Noise(), 264);
+		AddPositionOffset(s, 800, 5, {0.10, 0, 0});
+		AddPositionOffset(s, 2000, 5, {0.12, 0, 0});
+		for (size_t i = 0; i < s.raw.size(); i++) dg.Record(DeviceRightController, MakeFrame(s.raw[i], nullptr, 3, i * 2.0));
+		dg.Stop();
+		int csvFiles = 0;
+		bool summaryOk = false;
+		std::error_code ec;
+		for (auto& p : fs::directory_iterator(dir, ec)) {
+			const std::string name = p.path().filename().string();
+			if (name.rfind("event-", 0) == 0) csvFiles++;
+			if (name == "summary.csv") {
+				std::ifstream in(p.path());
+				std::string line; int n = 0;
+				while (std::getline(in, line)) n++;
+				summaryOk = n == 3;  // header + 2 events
+			}
+		}
+		std::printf("  event files written: %d (FilesWritten %d), summary.csv has header + 2 rows: %s, directory %s\n", csvFiles, dg.FilesWritten(), summaryOk ? "yes" : "NO", dir.string().c_str());
+		CHECK(csvFiles == 2 && dg.FilesWritten() == 2 && summaryOk, "writer output wrong");
+		fs::remove_all(dir, ec);
+	}
+	Header("D6. cost of the always-on parts (informational; the tracking thread has a 2 ms budget)");
+	{
+		PoseDiag::Diagnostics dg;
+		dg.Configure(PoseDiag::Config());
+		PoseStabilizer st = Single(ControllerParams());
+		Series s = Generate(HandMotion, UniformTimes(20.0, 500), Noise(), 265);
+		std::vector<PoseDiag::Frame> frames;
+		std::vector<Output> outs(s.raw.size());
+		const auto t0 = std::chrono::steady_clock::now();
+		for (size_t i = 0; i < s.raw.size(); i++) st.Update(DeviceRightController, s.raw[i], outs[i]);
+		const auto t1 = std::chrono::steady_clock::now();
+		for (size_t i = 0; i < s.raw.size(); i++) frames.push_back(MakeFrame(s.raw[i], &outs[i], 3, i * 2.0));
+		const auto t2 = std::chrono::steady_clock::now();
+		for (size_t i = 0; i < frames.size(); i++) dg.Record(DeviceRightController, frames[i]);
+		const auto t3 = std::chrono::steady_clock::now();
+		const double n = (double)s.raw.size();
+		const double stabUs = std::chrono::duration<double, std::micro>(t1 - t0).count() / n, recUs = std::chrono::duration<double, std::micro>(t3 - t2).count() / n;
+		std::printf("  stabilizer Update: %.2f us/sample, diagnostics Record: %.2f us/sample (%.2f%% of a 2 ms tick for three devices)\n", stabUs, recUs, 3.0 * (stabUs + recUs) / 2000.0 * 100.0);
+		CHECK(stabUs + recUs < 100.0, "per-sample cost too high");
+	}
+}
+
+
+static void TestPerChannelClocks() {
+	Header("R1. regression: a held position channel keeps predicting from ITS OWN last accepted sample (rotation updates must not refresh its clock)");
+	// Fast straight motion at 2.5 m/s with a rotation that keeps updating, and a 15 cm / 40 ms position spike. With a shared clock the
+	// position prediction stops advancing while the spike is held, so the genuine return of the signal (4 m... 10 cm ahead of a stale
+	// prediction) is judged a NEW outlier, held again, and finally accepted as a "relocation" jump.
+	PoseStabilizer st = Single(ControllerParams());
+	auto fn = [](double t) {
+		Truth tr;
+		const double u = t - 100.0;
+		tr.pos = {2.5 * u, 1.2, 0};
+		tr.vel = {2.5, 0, 0};
+		tr.rot = FromAxisAngle({0, 1, 0}, Deg(30) * u);
+		tr.angVel = {0, Deg(30), 0};
+		return tr;
+	};
+	Series s = Generate(fn, UniformTimes(2.0, 500), Noise(), 270);
+	AddPositionOffset(s, 500, 20, {0, 0.15, 0});
+	Result r = Run(st, DeviceRightController, s);
+	int heldAfter = 0;
+	for (size_t i = 525; i < s.raw.size(); i++) if (r.out[i].events & (EvPositionSpikeHeld | EvPositionRelocation)) heldAfter++;
+	const double leak = MaxOf(PosErr(r.out, s, 500, 700)) * 100;
+	std::printf("  2.5 m/s, 15 cm / 40 ms spike: spikes rejected %u, relocations %u, samples wrongly held after the spike %d, worst error %.1f cm\n", r.stats.positionSpikesRejected,
+		r.stats.positionRelocations, heldAfter, leak);
+	CHECK(r.stats.positionSpikesRejected == 1 && r.stats.positionRelocations == 0, "the return of the signal was mistaken for a new outlier / relocation");
+	CHECK(heldAfter == 0, "%d samples wrongly held after the spike had ended", heldAfter);
+	CHECK(leak < 4.0, "worst error %.1f cm", leak);
+}
+
 static void TestMasterAndLive() {
 	Header("13. live reconfiguration & device reset");
 	PoseStabilizer st;
@@ -1113,6 +1821,11 @@ int main(int argc, char** argv) {
 	TestPresetTable();
 	TestValidityTransitions();
 	TestIntensity();
+	TestPerChannelClocks();
+	TestHeadsetSpikeRejection();
+	TestControllerBehaviours();
+	TestCommonModeTransient();
+	TestDiagnostics();
 
 	std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
 	return g_failures == 0 ? 0 : 1;

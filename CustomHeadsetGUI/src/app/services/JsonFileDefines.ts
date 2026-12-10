@@ -44,12 +44,20 @@ export type PoseSmoothingDeviceConfig = {
   rotationBeta: number,
   derivativeCutoffHz: number,
   outlierStrength: number,
+  rotationOutlierStrength: number,
   outlierPersistMs: number,
   maxPredictionMs: number,
   reacquireBlendMs: number,
-  filterVelocity: boolean
+  filterVelocity: boolean,
+  validateVelocity: boolean
 }
-export type PoseSmoothingPreset = 'off' | 'light' | 'balanced' | 'strong' | 'custom';
+export type PoseSmoothingPreset = 'dreamair' | 'responsive' | 'steady' | 'custom' | 'off' | 'light' | 'balanced' | 'strong';
+export type PoseDiagnosticsConfig = {
+  enable: boolean,
+  maxEvents: number,
+  preMs: number,
+  postMs: number
+}
 export type PoseSmoothingConfig = {
   enable: boolean,
   preset: PoseSmoothingPreset,
@@ -59,7 +67,8 @@ export type PoseSmoothingConfig = {
   linkControllers: boolean,
   hmd: PoseSmoothingDeviceConfig,
   leftController: PoseSmoothingDeviceConfig,
-  rightController: PoseSmoothingDeviceConfig
+  rightController: PoseSmoothingDeviceConfig,
+  diagnostics: PoseDiagnosticsConfig
 }
 export type StationaryDimmingConfig = {
   enable: boolean,

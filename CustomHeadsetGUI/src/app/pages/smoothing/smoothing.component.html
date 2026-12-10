@@ -3,150 +3,196 @@
 <div class="field">
   <div class="note">
     <mat-icon>info</mat-icon>
-    <span i18n>Stabilizes the tracking of Pimax SLAM headsets (such as the Dream Air) inside the driver: it calms stationary jitter, ignores single-frame tracking jumps and can bridge very short controller tracking losses. Changes apply immediately, no SteamVR restart needed. Smoothing always adds a little delay: stronger smoothing = steadier but slightly laggier tracking. Every setting can be turned off to return to completely unfiltered tracking.</span>
+    <span i18n>Improves the tracking of Pimax SLAM headsets such as the Dream Air. Changes apply immediately, no SteamVR restart needed. Everything can be switched off to get completely unmodified tracking.</span>
   </div>
 </div>
 
-<!-- A. Global settings -->
-<div class="section-title"><span i18n>Global</span></div>
+<!-- ================= BASIC SETTINGS ================= -->
 <div class="field">
   <div class="title">
-    <span i18n>Enable smoothing</span>
+    <span i18n>Enable tracking stabilization</span>
     <app-field-tip i18n-info info="Master switch. When off, tracking is passed through completely unmodified." />
-    <app-reset-button [canReset]="!!defaults && ps.enable !== defaults.enable" (resetClick)="ps.enable = defaults!.enable; onGlobalChange()"></app-reset-button>
   </div>
   <div class="control">
     <mat-slide-toggle [(ngModel)]="ps.enable" (ngModelChange)="onGlobalChange()"></mat-slide-toggle>
   </div>
 </div>
+
 <div class="field">
   <div class="title">
-    <span i18n>Preset</span>
-    <app-field-tip i18n-info info="Light: steadier at rest with almost no added delay. Balanced: noticeably steadier controllers, bridges short tracking losses. Strong: maximum steadiness, more delay. Editing any value switches to Custom. Off disables smoothing." />
+    <span i18n>Profile</span>
+    <app-field-tip i18n-info info="Dream Air: the recommended starting point. Headset spike rejection plus balanced controller steadiness. Responsive: least controller smoothing. Steady: strongest controller smoothing, a little more delay. Changing any detail below switches to Custom." />
   </div>
   <div class="control">
-    <mat-select [ngModel]="ps.preset" (ngModelChange)="applyPreset($event)">
-      <mat-option value="off">{{presetLabels.off}}</mat-option>
-      <mat-option value="light">{{presetLabels.light}}</mat-option>
-      <mat-option value="balanced">{{presetLabels.balanced}}</mat-option>
-      <mat-option value="strong">{{presetLabels.strong}}</mat-option>
-      <mat-option value="custom" disabled>{{presetLabels.custom}}</mat-option>
+    <mat-select [ngModel]="profile" (ngModelChange)="setProfile($event)">
+      <mat-option value="dreamair" i18n>Dream Air (recommended)</mat-option>
+      <mat-option value="responsive" i18n>Responsive</mat-option>
+      <mat-option value="steady" i18n>Steady</mat-option>
+      <mat-option value="custom" disabled i18n>Custom</mat-option>
     </mat-select>
-  </div>
-</div>
-<div class="field">
-  <div class="title">
-    <span i18n>Overall intensity</span>
-    <app-field-tip i18n-info info="Scales the smoothing of everything at once. 1 = as configured below, 2 = twice as strong (more delay), 0.5 = half as strong. 0 = no smoothing at all: tracking is passed through completely unmodified, exactly like turning smoothing off. Values between 0 and 0.05 act like 0.05." />
-    <app-reset-button [canReset]="!!defaults && ps.intensity !== defaults.intensity" (resetClick)="ps.intensity = defaults!.intensity; onIntensityChange()"></app-reset-button>
-  </div>
-  <div class="control">
-    <input matInput type="number" step="0.05" [(ngModel)]="ps.intensity" (ngModelChange)="onIntensityChange()">
-    <mat-slider min="0" max="2" step="0.05" showTickMarks>
-      <input matSliderThumb [(ngModel)]="ps.intensity" (ngModelChange)="onIntensityChange()">
-    </mat-slider>
-  </div>
-</div>
-<div class="field">
-  <div class="title">
-    <span i18n>Filtering mode</span>
-    <app-field-tip i18n-info info="Adaptive (recommended) smooths strongly at rest and automatically relaxes while moving, so fast moves keep up. Fixed always smooths with the same strength, which is simpler but lags during fast moves." />
-    <app-reset-button [canReset]="!!defaults && ps.mode !== defaults.mode" (resetClick)="ps.mode = defaults!.mode; onGlobalChange()"></app-reset-button>
-  </div>
-  <div class="control">
-    <mat-select [(ngModel)]="ps.mode" (ngModelChange)="onGlobalChange()">
-      <mat-option value="adaptive" i18n>Adaptive (recommended)</mat-option>
-      <mat-option value="fixed" i18n>Fixed</mat-option>
-    </mat-select>
-  </div>
-</div>
-<div class="field">
-  <div class="title">
-    <span i18n>Keep devices in sync after tracking-space changes</span>
-    <app-field-tip i18n-info info="If the headset and a controller both jump by the same amount at once (tracking relocalization), treat it as the whole play space moving and glide all devices together instead of each one reacting separately." />
-    <app-reset-button [canReset]="!!defaults && ps.commonModeDetection !== defaults.commonModeDetection" (resetClick)="ps.commonModeDetection = defaults!.commonModeDetection; onGlobalChange()"></app-reset-button>
-  </div>
-  <div class="control">
-    <mat-slide-toggle [(ngModel)]="ps.commonModeDetection" (ngModelChange)="onGlobalChange()"></mat-slide-toggle>
-  </div>
-</div>
-<div class="field">
-  <div class="title">
-    <span i18n>Link left and right controller settings</span>
-    <app-field-tip i18n-info info="Use the same settings for both controllers. Turn off to tune them separately." />
-    <app-reset-button [canReset]="!!defaults && ps.linkControllers !== defaults.linkControllers" (resetClick)="ps.linkControllers = defaults!.linkControllers; onLinkChange()"></app-reset-button>
-  </div>
-  <div class="control">
-    <mat-slide-toggle [(ngModel)]="ps.linkControllers" (ngModelChange)="onLinkChange()"></mat-slide-toggle>
-  </div>
-</div>
-<div class="field">
-  <div class="control">
-    <button mat-stroked-button (click)="resetAll()" i18n>Reset all smoothing settings to defaults</button>
   </div>
 </div>
 
-<!-- B/C. Per device -->
-<div class="devices" [class.disabled]="!ps.enable">
-@for(section of getSections(); track section.key){
-  <div class="section-title"><span>{{section.title}}</span></div>
+<div [class.disabled]="!ps.enable" class="basic">
+  <div class="section-title"><span i18n>Headset</span></div>
   <div class="field">
     <div class="title">
-      <span i18n>Filter this device</span>
-      <app-reset-button [canReset]="!isDefault(section.key,'enable')" (resetClick)="resetField(section.key,'enable')"></app-reset-button>
+      <span i18n>Reject headset tracking spikes</span>
+      <app-field-tip i18n-info info="Ignores brief, physically impossible position or rotation jumps of the headset (for example a sudden 10 cm sideways jump that returns a moment later). Your normal head movement is never smoothed and gets no added delay." />
     </div>
     <div class="control">
-      <mat-slide-toggle [ngModel]="get(section.key,'enable')" (ngModelChange)="set(section.key,'enable',$event)"></mat-slide-toggle>
+      <mat-slide-toggle [ngModel]="headsetEnabled" (ngModelChange)="setHeadsetEnabled($event)"></mat-slide-toggle>
     </div>
   </div>
+  @if(headsetEnabled){
   <div class="field">
     <div class="title">
-      <span i18n>Smooth position</span>
-      <app-reset-button [canReset]="!isDefault(section.key,'filterPosition')" (resetClick)="resetField(section.key,'filterPosition')"></app-reset-button>
+      <span i18n>Spike rejection sensitivity</span>
+      <app-field-tip i18n-info info="Higher sensitivity rejects smaller jumps but is more likely to hold back a genuine very sudden movement for a moment. Normal is meant for jumps of about 10 cm." />
     </div>
     <div class="control">
-      <mat-slide-toggle [ngModel]="get(section.key,'filterPosition')" (ngModelChange)="set(section.key,'filterPosition',$event)"></mat-slide-toggle>
+      <mat-select [ngModel]="headsetSensitivity" (ngModelChange)="setHeadsetSensitivity($event)">
+        <mat-option value="low" i18n>Low</mat-option>
+        <mat-option value="normal" i18n>Normal (recommended)</mat-option>
+        <mat-option value="high" i18n>High</mat-option>
+        <mat-option value="custom" disabled i18n>Custom</mat-option>
+      </mat-select>
     </div>
-  </div>
-  <div class="field">
-    <div class="title">
-      <span i18n>Smooth rotation</span>
-      <app-reset-button [canReset]="!isDefault(section.key,'filterRotation')" (resetClick)="resetField(section.key,'filterRotation')"></app-reset-button>
-    </div>
-    <div class="control">
-      <mat-slide-toggle [ngModel]="get(section.key,'filterRotation')" (ngModelChange)="set(section.key,'filterRotation',$event)"></mat-slide-toggle>
-    </div>
-  </div>
-  @if(!section.isController){
-  <div class="field">
-    <div class="note small">
-      <mat-icon>warning</mat-icon>
-      <span i18n>Headset smoothing is kept conservative on purpose: added head-tracking delay can cause discomfort. Keep cutoffs high.</span>
-    </div>
+    <div class="hint">{{thresholdHint('hmd')}}</div>
   </div>
   }
 
-  @for(f of fieldsFor(section.isController, false); track f.key){
+  <div class="section-title"><span i18n>Controllers</span></div>
   <div class="field">
     <div class="title">
-      <span>{{f.label}}</span>
-      <app-field-tip [info]="f.tip" />
-      <app-reset-button [canReset]="!isDefault(section.key, f.key)" (resetClick)="resetField(section.key, f.key)"></app-reset-button>
+      <span i18n>Controller steadiness</span>
+      <app-field-tip i18n-info info="How strongly small controller shake is smoothed. Light keeps the controllers as responsive as possible, Strong gives the steadiest aim but adds a little delay. Smoothing relaxes automatically while you move quickly." />
     </div>
     <div class="control">
-      <input matInput type="number" [step]="f.step" [ngModel]="get(section.key, f.key)" (ngModelChange)="set(section.key, f.key, $event)">
-      <span class="unit">{{f.unit}}</span>
-      <mat-slider [min]="f.min" [max]="f.max" [step]="f.step">
-        <input matSliderThumb [ngModel]="get(section.key, f.key)" (ngModelChange)="set(section.key, f.key, $event)">
+      <mat-select [ngModel]="controllerLevel" (ngModelChange)="setControllerLevel($event)">
+        <mat-option value="off" i18n>Off</mat-option>
+        <mat-option value="light" i18n>Light</mat-option>
+        <mat-option value="medium" i18n>Medium (recommended)</mat-option>
+        <mat-option value="strong" i18n>Strong</mat-option>
+        <mat-option value="custom" disabled i18n>Custom</mat-option>
+      </mat-select>
+    </div>
+  </div>
+  <div class="field">
+    <div class="title">
+      <span i18n>Reject controller tracking glitches</span>
+      <app-field-tip i18n-info info="Ignores brief controller jumps that are too fast to be real movement (the sudden zipping of a controller). Works together with the steadiness setting." />
+    </div>
+    <div class="control">
+      <mat-slide-toggle [ngModel]="controllerGlitchRejection" (ngModelChange)="setControllerGlitchRejection($event)"></mat-slide-toggle>
+    </div>
+    @if(controllerGlitchRejection){ <div class="hint">{{thresholdHint('leftController')}}</div> }
+  </div>
+</div>
+
+<!-- ================= ADVANCED SETTINGS (collapsed on every page load) ================= -->
+<mat-expansion-panel class="advanced" [expanded]="false" hideToggle="false">
+  <mat-expansion-panel-header>
+    <mat-panel-title i18n>Advanced settings</mat-panel-title>
+  </mat-expansion-panel-header>
+
+  <div class="section-title"><span i18n>Global</span></div>
+  <div class="field">
+    <div class="title">
+      <span i18n>Overall intensity</span>
+      <app-field-tip i18n-info info="Scales the smoothing of everything at once. 1 = as configured below, 2 = twice as strong (more delay), 0.5 = half as strong. 0 = no processing at all: tracking is passed through completely unmodified, exactly like turning stabilization off. Values between 0 and 0.05 act like 0.05." />
+      <app-reset-button [canReset]="!!defaults && ps.intensity !== defaults.intensity" (resetClick)="ps.intensity = defaults!.intensity; onGlobalChange()"></app-reset-button>
+    </div>
+    <div class="control">
+      <input matInput type="number" step="0.05" [(ngModel)]="ps.intensity" (ngModelChange)="onGlobalChange()">
+      <mat-slider min="0" max="2" step="0.05" showTickMarks>
+        <input matSliderThumb [(ngModel)]="ps.intensity" (ngModelChange)="onGlobalChange()">
       </mat-slider>
     </div>
   </div>
-  }
+  <div class="field">
+    <div class="title">
+      <span i18n>Filtering mode</span>
+      <app-field-tip i18n-info info="Adaptive (recommended) smooths strongly at rest and automatically relaxes while moving, so fast moves keep up. Fixed always smooths with the same strength, which is simpler but lags during fast moves." />
+      <app-reset-button [canReset]="!!defaults && ps.mode !== defaults.mode" (resetClick)="ps.mode = defaults!.mode; onGlobalChange()"></app-reset-button>
+    </div>
+    <div class="control">
+      <mat-select [(ngModel)]="ps.mode" (ngModelChange)="onGlobalChange()">
+        <mat-option value="adaptive" i18n>Adaptive (recommended)</mat-option>
+        <mat-option value="fixed" i18n>Fixed</mat-option>
+      </mat-select>
+    </div>
+  </div>
+  <div class="field">
+    <div class="title">
+      <span i18n>Keep devices in sync after tracking-space changes</span>
+      <app-field-tip i18n-info info="If the headset and a controller both jump by the same amount at once, they are held together. If it was a brief glitch it is discarded for all of them; if it persists it is accepted by all of them at the same moment." />
+      <app-reset-button [canReset]="!!defaults && ps.commonModeDetection !== defaults.commonModeDetection" (resetClick)="ps.commonModeDetection = defaults!.commonModeDetection; onGlobalChange()"></app-reset-button>
+    </div>
+    <div class="control">
+      <mat-slide-toggle [(ngModel)]="ps.commonModeDetection" (ngModelChange)="onGlobalChange()"></mat-slide-toggle>
+    </div>
+  </div>
+  <div class="field">
+    <div class="title">
+      <span i18n>Link left and right controller settings</span>
+      <app-field-tip i18n-info info="Use the same settings for both controllers. Turn off to tune them separately." />
+      <app-reset-button [canReset]="!!defaults && ps.linkControllers !== defaults.linkControllers" (resetClick)="ps.linkControllers = defaults!.linkControllers; onLinkChange()"></app-reset-button>
+    </div>
+    <div class="control">
+      <mat-slide-toggle [(ngModel)]="ps.linkControllers" (ngModelChange)="onLinkChange()"></mat-slide-toggle>
+    </div>
+  </div>
 
-  <mat-expansion-panel>
-    <mat-expansion-panel-header>
-      <mat-panel-title i18n>Advanced settings</mat-panel-title>
-    </mat-expansion-panel-header>
+  @for(section of getSections(); track section.key){
+    <div class="section-title"><span>{{section.title}}</span></div>
+    <div class="field">
+      <div class="title">
+        <span i18n>Process this device</span>
+        <app-reset-button [canReset]="!isDefault(section.key,'enable')" (resetClick)="resetField(section.key,'enable')"></app-reset-button>
+      </div>
+      <div class="control">
+        <mat-slide-toggle [ngModel]="get(section.key,'enable')" (ngModelChange)="set(section.key,'enable',$event)"></mat-slide-toggle>
+      </div>
+    </div>
+    <div class="field">
+      <div class="title">
+        <span i18n>Smooth position</span>
+        <app-field-tip i18n-info info="Continuous low-pass filtering of the position. Off = the position is passed through unmodified (spike rejection still works). The headset has this off by default." />
+        <app-reset-button [canReset]="!isDefault(section.key,'filterPosition')" (resetClick)="resetField(section.key,'filterPosition')"></app-reset-button>
+      </div>
+      <div class="control">
+        <mat-slide-toggle [ngModel]="get(section.key,'filterPosition')" (ngModelChange)="set(section.key,'filterPosition',$event)"></mat-slide-toggle>
+      </div>
+    </div>
+    <div class="field">
+      <div class="title">
+        <span i18n>Smooth rotation</span>
+        <app-field-tip i18n-info info="Continuous low-pass filtering of the rotation. Off = the rotation is passed through unmodified (spike rejection still works). The headset has this off by default." />
+        <app-reset-button [canReset]="!isDefault(section.key,'filterRotation')" (resetClick)="resetField(section.key,'filterRotation')"></app-reset-button>
+      </div>
+      <div class="control">
+        <mat-slide-toggle [ngModel]="get(section.key,'filterRotation')" (ngModelChange)="set(section.key,'filterRotation',$event)"></mat-slide-toggle>
+      </div>
+    </div>
+
+    @for(f of fieldsFor(section.isController, false); track f.key){
+    <div class="field">
+      <div class="title">
+        <span>{{f.label}}</span>
+        <app-field-tip [info]="f.tip" />
+        <app-reset-button [canReset]="!isDefault(section.key, f.key)" (resetClick)="resetField(section.key, f.key)"></app-reset-button>
+      </div>
+      <div class="control">
+        <input matInput type="number" [step]="f.step" [ngModel]="get(section.key, f.key)" (ngModelChange)="set(section.key, f.key, $event)">
+        <span class="unit">{{f.unit}}</span>
+        <mat-slider [min]="f.min" [max]="f.max" [step]="f.step">
+          <input matSliderThumb [ngModel]="get(section.key, f.key)" (ngModelChange)="set(section.key, f.key, $event)">
+        </mat-slider>
+      </div>
+      @if(f.strength === 'position'){ <div class="hint">{{thresholdHint(section.key)}}</div> }
+    </div>
+    }
     @for(f of fieldsFor(section.isController, true); track f.key){
     <div class="field">
       <div class="title">
@@ -166,16 +212,68 @@
     <div class="field">
       <div class="title">
         <span i18n>Smooth velocity sent to SteamVR</span>
-        <app-field-tip i18n-info info="SteamVR predicts forward using the velocity the driver reports. Smoothing it too prevents the jitter from coming back at the compositor stage. Leave on unless you see odd motion." />
+        <app-field-tip i18n-info info="SteamVR predicts forward using the velocity the driver reports. Smoothing it too prevents the jitter from coming back at the compositor stage. Only applies while the position or rotation is being smoothed." />
         <app-reset-button [canReset]="!isDefault(section.key,'filterVelocity')" (resetClick)="resetField(section.key,'filterVelocity')"></app-reset-button>
       </div>
       <div class="control">
         <mat-slide-toggle [ngModel]="get(section.key,'filterVelocity')" (ngModelChange)="set(section.key,'filterVelocity',$event)"></mat-slide-toggle>
       </div>
     </div>
-  </mat-expansion-panel>
-}
-</div>
+    <div class="field">
+      <div class="title">
+        <span i18n>Validate velocity against movement</span>
+        <app-field-tip i18n-info info="SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead." />
+        <app-reset-button [canReset]="!isDefault(section.key,'validateVelocity')" (resetClick)="resetField(section.key,'validateVelocity')"></app-reset-button>
+      </div>
+      <div class="control">
+        <mat-slide-toggle [ngModel]="get(section.key,'validateVelocity')" (ngModelChange)="set(section.key,'validateVelocity',$event)"></mat-slide-toggle>
+      </div>
+    </div>
+  }
+
+  <div class="section-title"><span i18n>Diagnostics</span></div>
+  <div class="field">
+    <div class="note">
+      <mat-icon>info</mat-icon>
+      <span i18n>When something odd happens (a tracking jump, tracking loss, a velocity glitch) the driver saves the last fraction of a second around it, raw tracking data next to what was published to SteamVR, into the "diagnostics" folder next to settings.json. Nothing is written continuously. It also works with stabilization switched off, which gives a baseline of the raw tracking.</span>
+    </div>
+  </div>
+  <div class="field">
+    <div class="title">
+      <span i18n>Capture tracking anomalies</span>
+      <app-reset-button [canReset]="!isDiagDefault('enable')" (resetClick)="resetDiag('enable')"></app-reset-button>
+    </div>
+    <div class="control">
+      <mat-slide-toggle [ngModel]="getDiag('enable')" (ngModelChange)="setDiag('enable',$event)"></mat-slide-toggle>
+    </div>
+  </div>
+  <div class="field">
+    <div class="title">
+      <span i18n>Maximum captures per session</span>
+      <app-reset-button [canReset]="!isDiagDefault('maxEvents')" (resetClick)="resetDiag('maxEvents')"></app-reset-button>
+    </div>
+    <div class="control">
+      <input matInput type="number" step="1" [ngModel]="getDiag('maxEvents')" (ngModelChange)="setDiag('maxEvents',$event)">
+    </div>
+  </div>
+  <div class="field">
+    <div class="title">
+      <span i18n>Data kept before / after an anomaly</span>
+    </div>
+    <div class="control">
+      <input matInput type="number" step="50" [ngModel]="getDiag('preMs')" (ngModelChange)="setDiag('preMs',$event)">
+      <span class="unit">ms</span>
+      <input matInput type="number" step="50" [ngModel]="getDiag('postMs')" (ngModelChange)="setDiag('postMs',$event)">
+      <span class="unit">ms</span>
+    </div>
+  </div>
+
+  <div class="field">
+    <div class="control">
+      <button mat-stroked-button (click)="resetAll()" i18n>Reset all stabilization settings to defaults</button>
+    </div>
+  </div>
+</mat-expansion-panel>
 } @else {
 <div class="field"><span i18n>Settings are not available yet. Start SteamVR once with this driver installed so the driver can publish its defaults.</span></div>
 }

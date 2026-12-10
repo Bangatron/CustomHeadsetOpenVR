@@ -1,7 +1,7 @@
 Pose stabilizer synthetic evaluation (sensor noise: 0.5 mm / 0.15 deg, 500 Hz unless noted)
 
 [0. disabled = bit-identical passthrough, NaN / duplicate / sign-flip safety]
-  sign-flip worst error 0.036 deg
+  sign-flip worst error 0.039 deg
 
 [1. stationary HMD with small random noise]
   position RMS jitter: raw 0.869 mm -> filtered 0.151 mm   (x5.7 reduction)
@@ -9,9 +9,9 @@ Pose stabilizer synthetic evaluation (sensor noise: 0.5 mm / 0.15 deg, 500 Hz un
   velocity RMS at rest: raw 17.24 mm/s -> filtered 1.58 mm/s
 
 [2/3. stationary controller with small random position and rotation noise]
-  position RMS jitter: raw 0.869 mm -> filtered 0.101 mm   (x8.6 reduction)
-  rotation RMS jitter: raw 0.146 deg -> filtered 0.016 deg  (x9.3 reduction)
-  velocity RMS at rest: raw 17.24 mm/s -> filtered 0.94 mm/s
+  position RMS jitter: raw 0.869 mm -> filtered 0.111 mm   (x7.8 reduction)
+  rotation RMS jitter: raw 0.146 deg -> filtered 0.018 deg  (x8.0 reduction)
+  velocity RMS at rest: raw 17.24 mm/s -> filtered 1.07 mm/s
 
 [4a. single-frame 15 cm position spike (controller, stationary)]
   spike 15 cm lasting 2 ms: raw error 16.9 cm -> output worst error 0.02 cm (spikes rejected: 1)
@@ -20,7 +20,7 @@ Pose stabilizer synthetic evaluation (sensor noise: 0.5 mm / 0.15 deg, 500 Hz un
   spike 15 cm lasting 12 ms: raw error 16.9 cm -> output worst error 0.02 cm (spikes rejected: 1)
 
 [4c. single-frame 20 cm position spike during fast motion]
-  spike 20 cm lasting 2 ms during fast motion: raw error 22.4 cm -> output worst error 1.30 cm (spikes rejected: 1)
+  spike 20 cm lasting 2 ms during fast motion: raw error 22.4 cm -> output worst error 1.07 cm (spikes rejected: 1)
 
 [4d. single-frame 15 cm position spike (HMD)]
   spike 15 cm lasting 2 ms: raw error 16.9 cm -> output worst error 0.03 cm (spikes rejected: 1)
@@ -29,81 +29,170 @@ Pose stabilizer synthetic evaluation (sensor noise: 0.5 mm / 0.15 deg, 500 Hz un
   spike 30 deg lasting 2 ms: raw error 30.0 deg -> output worst error 0.03 deg (spikes rejected: 1)
 
 [5b. 12 ms 30 degree rotation spike (controller)]
-  spike 30 deg lasting 12 ms: raw error 30.0 deg -> output worst error 0.05 deg (spikes rejected: 1)
+  spike 30 deg lasting 12 ms: raw error 30.0 deg -> output worst error 0.03 deg (spikes rejected: 1)
 
 [5c. single-frame 30 degree rotation spike (HMD)]
   spike 30 deg lasting 2 ms: raw error 30.0 deg -> output worst error 0.04 deg (spikes rejected: 1)
 
 [6. genuine fast controller movement (no false rejection, bounded lag/overshoot)]
-  peak speed 2.89 m/s; effective lag: position 2.5 ms, rotation 7.5 ms
-  position RMS error vs truth: raw 0.88 mm, filtered 5.96 mm
-  overshoot beyond truth extremum: 0.33 mm
+  peak speed 2.89 m/s; effective lag: position 2.0 ms, rotation 6.0 ms
+  position RMS error vs truth: raw 0.88 mm, filtered 4.84 mm
+  overshoot beyond truth extremum: 0.47 mm
 
 [6b. HMD head-like motion: additional latency]
   HMD effective added lag: position 7.0 ms, rotation 6.0 ms (peak head turn 308 deg/s)
 
 [7. rapid change of direction]
-  3 m/s reversals: effective lag 4.5 ms, worst error 3.6 cm, overshoot -4.8 mm, false rejections 0
+  3 m/s reversals: effective lag 4.0 ms, worst error 3.2 cm, overshoot -3.7 mm, false rejections 0
 
 [8. temporary tracking loss 20 ms, prediction ON (60 ms cap) (controller moving 1 m/s)]
-  at end of loss: raw frozen error 2.0 cm, output error 0.8 cm; worst during loss 0.8 cm; worst output step 2.7 mm/tick; predicted for 18 ms
+  at end of loss: raw frozen error 2.0 cm, output error 0.7 cm; worst during loss 0.7 cm; worst output step 2.7 mm/tick; predicted for 18 ms
 
 [8. temporary tracking loss 40 ms, prediction ON (60 ms cap) (controller moving 1 m/s)]
-  at end of loss: raw frozen error 4.0 cm, output error 1.7 cm; worst during loss 1.7 cm; worst output step 2.8 mm/tick; predicted for 38 ms
+  at end of loss: raw frozen error 4.0 cm, output error 1.7 cm; worst during loss 1.7 cm; worst output step 2.9 mm/tick; predicted for 38 ms
 
 [8. temporary tracking loss 80 ms, prediction ON (60 ms cap) (controller moving 1 m/s)]
-  at end of loss: raw frozen error 8.0 cm, output error 5.4 cm; worst during loss 5.4 cm; worst output step 3.9 mm/tick; predicted for 56 ms
+  at end of loss: raw frozen error 8.0 cm, output error 5.3 cm; worst during loss 5.3 cm; worst output step 3.9 mm/tick; predicted for 56 ms
 
 [8. temporary tracking loss 150 ms, prediction ON (60 ms cap) (controller moving 1 m/s)]
-  at end of loss: raw frozen error 15.0 cm, output error 12.4 cm; worst during loss 12.4 cm; worst output step 5.9 mm/tick; predicted for 56 ms
+  at end of loss: raw frozen error 15.0 cm, output error 12.3 cm; worst during loss 12.3 cm; worst output step 6.0 mm/tick; predicted for 56 ms
 
 [8. temporary tracking loss 80 ms, prediction OFF (controller moving 1 m/s)]
-  at end of loss: raw frozen error 8.0 cm, output error 8.0 cm; worst during loss 8.0 cm; worst output step 4.6 mm/tick; predicted for 0 ms
+  at end of loss: raw frozen error 8.0 cm, output error 8.0 cm; worst during loss 8.0 cm; worst output step 4.7 mm/tick; predicted for 0 ms
 
 [10. persistent new tracking position (genuine relocation of one device)]
-  30 cm persistent move adopted within 142 ms (persist 50 ms + blend 100 ms); largest step 9.01 mm/tick; relocations 1
+  15 cm persistent move adopted within 138 ms (persist 50 ms + glide 100 ms); largest step 4.51 mm/tick; relocations 1
+  30 cm persistent move: 1 step(s) above 12 mm, largest 300 mm (adopted in one step, never swept across the room)
 
 [11. common-mode tracking-origin change (HMD + both controllers), detection ON]
-  worst HMD->left-controller relative error during/after event: 1.2 mm; final HMD error 0.1 mm; common-mode events 1
+  worst HMD->left-controller relative error during/after event: 0.8 mm; final HMD error 0.1 mm; common-mode events 1
 
 [11. common-mode tracking-origin change (HMD + both controllers), detection OFF]
-  worst HMD->left-controller relative error during/after event: 76.3 mm; final HMD error 0.1 mm; common-mode events 0
+  worst HMD->left-controller relative error during/after event: 76.7 mm; final HMD error 0.1 mm; common-mode events 0
   (without detection the devices adopt the new space independently; relative error shown above)
 
 [12. variable sample intervals (1-20 ms, irregular)]
-  stationary, irregular dt: jitter 0.858 mm -> 0.222 mm (x3.9)
-  fast motion, irregular dt: effective lag 2.5 ms, errors flagged: 0
-  fast motion at 60 Hz sampling: effective lag 2.5 ms
+  stationary, irregular dt: jitter 0.858 mm -> 0.247 mm (x3.5)
+  fast motion, irregular dt: effective lag 2.0 ms, errors flagged: 0
+  fast motion at 60 Hz sampling: effective lag 2.0 ms
 
 [12b. source updating at 90 Hz but polled at 500 Hz (stair-stepped / repeated samples)]
-  false outliers: pos 0/0 rot 0/0; effective lag vs truth 7.0 ms
-  stationary stair-stepped: jitter 0.851 mm -> 0.198 mm (x4.3)
+  false outliers: pos 0/0 rot 0/0; effective lag vs truth 6.5 ms
+  stationary stair-stepped: jitter 0.851 mm -> 0.224 mm (x3.8)
 
 [13. live reconfiguration & device reset]
 
-[14. preset comparison (what the GUI presets deliver on the synthetic data)]
-  preset    | HMD jitter pos/rot (x)     | controller jitter pos/rot (x) | lag ms: HMD pos/rot, controller pos/rot (fast motion)
-  Light     |   5.4x /   4.9x            |   7.1x /   6.3x            | 7.0 / 4.5,  1.5 / 5.0
-  Balanced  |   5.9x /   5.9x            |   9.9x /   8.4x            | 7.5 / 6.0,  2.5 / 7.5
-  Strong    |   7.0x /   7.4x            |  12.1x /  10.2x            | 9.5 / 7.5,  3.5 / 10.0
+[14. GUI profiles on the synthetic data (headset = spike rejection only in all profiles)]
+  profile              | controller jitter x (pos / rot) | lag ms (pos / rot, 2.9 m/s hand) | 6 cm / 12 ms spike leaks | 10 cm / 12 ms spike leaks
+  Responsive           |    6.9x /   6.7x               |   1.5 /   5.0                    |   5.8 cm                  |  0.02 cm
+  Dream Air (default)  |    8.4x /   8.1x               |   2.0 /   6.0                    |   0.0 cm                  |  0.02 cm
+  Steady               |   11.4x /  11.2x               |   3.5 /  10.0                    |   0.0 cm                  |  0.01 cm
+  headset (all profiles): added latency 0 ms for accepted samples (position and rotation pass through unmodified); 10 cm / 12 ms spike leaks 0.16 cm (see H1)
+  NOTE: spikes smaller than the profile threshold (Responsive 6 cm, Dream Air 4.8 cm, Steady 3.8 cm, plus allowances) are not rejected; they are only low-pass filtered, and One Euro lets a short jump through almost at full size (see docs).
 
 [9. tracking-validity transitions: independent channels, prediction expiry, reacquisition]
-  A  position lost 40 ms: position error 1.4 cm (garbage input was 2.3 m off), rotation error 1.51 deg (rotation channel unaffected)
+  A  position lost 40 ms: position error 1.3 cm (garbage input was 2.3 m off), rotation error 1.19 deg (rotation channel unaffected)
      A  300 ticks after regain: 0.00 mm from the run without any loss
-  B  orientation lost 40 ms: rotation error 2.02 deg (garbage input was 90 deg off), position error 0.42 cm
+  B  orientation lost 40 ms: rotation error 1.70 deg (garbage input was 90 deg off), position error 0.35 cm
      B  300 ticks after regain: 0.00 deg from the run without any loss
-  C  both lost 200 ms: grace 60 ms then beyond-grace flagged; held drift 2.0 cm (bound 2.4 cm); hold stays put: yes
-  C  reacquisition: largest position step 5.9 mm/tick (true motion 1.6 mm/tick), rotation step 0.29 deg/tick
-  D  prediction OFF: lost channel is bit-identical raw passthrough: yes, never reports predicted: yes; glide back from the stale pose, largest step 4.6 mm/tick
+  C  both lost 200 ms: grace 60 ms then beyond-grace flagged; held drift 2.1 cm (bound 2.4 cm); hold stays put: yes
+  C  reacquisition: largest position step 6.0 mm/tick (true motion 1.6 mm/tick), rotation step 0.30 deg/tick
+  D  prediction OFF: lost channel is bit-identical raw passthrough: yes, never reports predicted: yes; glide back from the stale pose, largest step 4.8 mm/tick
      D2 regain after 2.3 m of garbage: first output is the real pose (|diff| 0.0000 mm), no sweep
   E  HMD, 200 ms loss: raw passthrough during loss: yes; first output after regain is the real pose (|diff| 0.0000 mm); outliers flagged 0/0
-  F  8 ms flicker every 20 ms for 0.5 s: worst position error 1.1 cm
-     F  worst deviation from the run without flicker: 0.78 cm
+  F  8 ms flicker every 20 ms for 0.5 s: worst position error 1.2 cm
+     F  worst deviation from the run without flicker: 0.89 cm
   G  first sample after a 1.2 s gap is within 0.0 cm of the real pose (blended from the last published pose)
 
 [9b. intensity: 0 is exact passthrough, no stale state when re-enabling]
   intensity 0: bit-identical passthrough over 500 samples: yes
   0 -> 1 after moving 1.8 m / 120 deg: first filtered output differs from the real pose by 0.000000 m / 0.000000 deg (no stale state)
-  intensity 0.05 still filters lightly: jitter x2.75
+  intensity 0.05 still filters lightly: jitter x2.49
 
-177 checks, 0 failed
+[R1. regression: a held position channel keeps predicting from ITS OWN last accepted sample (rotation updates must not refresh its clock)]
+  2.5 m/s, 15 cm / 40 ms spike: spikes rejected 1, relocations 0, samples wrongly held after the spike 0, worst error 0.9 cm
+
+[H1. headset: transient sideways jump (10 cm) followed by return is never published]
+  1 sample (2 ms), head still        leak into output: 0.16 cm (raw error 10 cm); spikes rejected 1, relocations 0; exact raw afterwards: yes
+  12 ms (6 samples), head still      leak into output: 0.16 cm (raw error 10 cm); spikes rejected 1, relocations 0; exact raw afterwards: yes
+  30 ms, head still                  leak into output: 0.16 cm (raw error 10 cm); spikes rejected 1, relocations 0; exact raw afterwards: yes
+  80 ms, head still                  leak into output: 0.25 cm (raw error 10 cm); spikes rejected 1, relocations 0; exact raw afterwards: yes
+  2 ms, head moving                  leak into output: 0.16 cm (raw error 10 cm); spikes rejected 1, relocations 0; exact raw afterwards: yes
+  30 ms, head moving                 leak into output: 0.16 cm (raw error 10 cm); spikes rejected 1, relocations 0; exact raw afterwards: yes
+  80 ms, head moving                 leak into output: 0.37 cm (raw error 10 cm); spikes rejected 1, relocations 0; exact raw afterwards: yes
+
+[H2. headset: persistent relocation is accepted, in one step, after the confirmation time]
+  10 cm persistent move: accepted after 102 ms (confirmation 100 ms), 1 step(s) above 2 cm (largest 10.1 cm), exact raw afterwards: yes
+
+[H3/H4. headset: genuine fast head movement is untouched; with filters off every accepted sample is the raw sample (zero added latency)]
+  clean sensor                   peak 1.6 m/s, 570 deg/s: samples held/overridden 0; position identical to raw: yes; velocity identical: yes; rotation differs by 0.0e+00 rad
+  noisy sensor (3 mm, 10 cm/s)   peak 1.6 m/s, 570 deg/s: samples held/overridden 0; position identical to raw: yes; velocity identical: yes; rotation differs by 3.0e-08 rad
+  noisy + 90 Hz stair-stepped    peak 1.6 m/s, 570 deg/s: samples held/overridden 0; position identical to raw: yes; velocity identical: yes; rotation differs by 0.0e+00 rad
+
+[H5. headset: position and rotation are rejected independently]
+  position spike: rotation channel untouched (max difference 3.0e-08 rad), position spikes 1, rotation spikes 0
+  25 deg rotation spike: position channel untouched: yes; rotation error during spike 0.41 deg; position spikes 0, rotation spikes 1
+
+[H6. ROOT CAUSE regression: the old headset setting (strength 0.4) could not reject a 10 cm jump]
+  threshold floors: strength 0.4 -> 11.9 cm, 0.7 -> 6.0 cm, 0.8 -> 4.8 cm, 0.9 -> 3.8 cm (rotation 0.7 -> 8.0 deg)
+  strength 0.4: 10 cm / 12 ms spike -> output error 10.1 cm
+  strength 0.8: 10 cm / 12 ms spike -> output error 0.1 cm
+
+[H7. continuous filtering is NOT required for rejection: same result with the low-pass filters on or off]
+  filterPosition/filterRotation OFF: position leak 0.16 cm, rotation leak 0.36 deg, rejected 1+1
+  filterPosition/filterRotation ON : position leak 0.01 cm, rotation leak 0.04 deg, rejected 1+1
+
+[H8. headset: a velocity glitch accompanying the position spike does not reach SteamVR (it would be extrapolated)]
+  velocity validation OFF: published velocity peak 6.00 m/s (raw glitch 6 m/s); overrides 0
+  velocity validation ON : published velocity peak 0.06 m/s (raw glitch 6 m/s); overrides 10
+
+[H9. headset: degraded device velocity (zero) does not cause false rejection of fast head movement]
+  zero velocity reported, 1.6 m/s / 570 deg/s head motion: 0 samples held out
+
+[C1. controller: jitter reduction during slow aiming movement]
+  slow aim (10 cm/s, 6 deg/s): position jitter x16.6, rotation jitter x44.2, effective lag 22.5 ms
+
+[C2. controller: after a rejected spike during motion the output does not snap to catch up]
+  1 m/s motion, 15 cm / 24 ms spike: worst step 3.0 mm/tick (true motion 2 mm/tick), worst error vs truth 0.5 cm
+
+[C3. controller: velocity validation (SteamVR extrapolates published poses with the published velocity)]
+  validation OFF: published velocity peak 8.00 m/s -> SteamVR 30 ms extrapolation error 24.0 cm (position itself is steady)
+  validation ON : published velocity peak 0.05 m/s -> SteamVR 30 ms extrapolation error 0.1 cm (position itself is steady)
+  genuine fast motion: velocity overrides 0 / 0 (must be 0)
+
+[C4. controller: published velocity and rotation are consistent with each other]
+  published velocity vs finite difference of published position: mean difference 0.006 m/s (at 0.8 m/s); angular: 0.007 rad/s (at 0.70 rad/s)
+
+[C5. controller: degraded velocity (zero) and a 6 m/s whip do not cause false holds (strength 0.7)]
+  6 m/s whip, velocity accurate: 0 samples held, effective lag 1.5 ms
+  6 m/s whip, velocity reported as ZERO: 0 samples held, effective lag 1.5 ms
+
+[C6. controller: duplicate and backwards timestamps are counted and never freeze or corrupt the output]
+  duplicates 28, backwards 11; worst error vs truth 0.45 cm
+
+[M1. HMD + both controllers jump together (rigid transform, 10 cm + 10 deg) for 30 ms and return: nothing reaches the output]
+  TRANSIENT (30 ms): output error vs truth: HMD 0.19 cm, left 0.02 cm, right 0.02 cm; HMD-left relative error 4.4 mm; common-mode accepted 0, controller holds 15/15
+  PERSISTENT: accepted by all devices after 102 ms (headset confirmation 100 ms); HMD-left relative error 4.4 mm throughout; common-mode events 1
+
+[M2. only the headset glitches (controllers fine): headset spike rejected, controllers unaffected; only a controller glitches: headset unaffected]
+  headset glitch: headset leak 0.15 cm, left controller moved 2.13 mm from its own raw (filtering only); controller glitch: right leak 0.01 cm, headset exact raw: yes, common-mode events 0
+
+[D1. diagnostics, smoothing OFF (baseline): a raw glitch is detected, captured with context, and shows up in the published pose]
+  captured: triggers RawJump|PublishedJump|RawVelocityMismatch|PublishedVelocityMismatch; 367 frames, 400 ms before and 332 ms after the trigger; summary: 1,rightController,RawJump|PublishedJump|RawVelocityMismatch|PublishedVelocityMismatch,,367,732,100.3,0.6,100.3,0.0,0
+
+[D2. diagnostics, smoothing ON: same glitch, but the PUBLISHED pose stays clean, which is what separates 'raw input' from 'stabilizer' as the cause]
+  triggers StabilizerEvent|RawJump|RawVelocityMismatch; summary: 1,hmd,StabilizerEvent|RawJump|RawVelocityMismatch,PosSpikeHeld|PosSpikeRejected,367,732,101.0,0.6,2.9,100.9,0
+
+[D3. diagnostics: status-flag statistics, validity-change trigger, rest velocity noise, timestamp statistics]
+  leftController: 1500 samples (0 without orientation tracking, 1450 with PositionTracked set, 50 without PositionTracked while orientation tracked), 1 events captured (2 suppressed); triggers: stabilizer 0, rawJump 0, publishedJump 0, validityChange 2, rawVelMismatch 0, publishedVelMismatch 0, timestamp 1; timestamps: dt 2.00-8.0 ms, 1 duplicate, 1 backwards; max raw innovation 3.0 mm / 0.73 deg, max published innovation 3.0 mm, max raw velocity mismatch 0.23 m/s; at rest (234 samples): raw velocity noise 88.1 mm/s 0.017 rad/s -> published 88.1 mm/s 0.017 rad/s
+
+[D4. diagnostics: cooldown merges repeated glitches into one event, the session cap is honoured, nothing is captured when disabled]
+  8 glitches, cap 2: 2 captured, 42 suppressed
+
+[D5. diagnostics: the writer thread saves CSV files asynchronously]
+  event files written: 2 (FilesWritten 2), summary.csv has header + 2 rows: yes, directory /tmp/posediag-160534948035
+
+[D6. cost of the always-on parts (informational; the tracking thread has a 2 ms budget)]
+  stabilizer Update: 0.34 us/sample, diagnostics Record: 0.21 us/sample (0.08% of a 2 ms tick for three devices)
+
+277 checks, 0 failed

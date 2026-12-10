@@ -225,6 +225,8 @@ static void parsePoseSmoothingDevice(json& data, PoseSmoothingDeviceConfig& d){
 	if(data["rotationBeta"].is_number()){ d.rotationBeta = data["rotationBeta"].get<double>(); }
 	if(data["derivativeCutoffHz"].is_number()){ d.derivativeCutoffHz = data["derivativeCutoffHz"].get<double>(); }
 	if(data["outlierStrength"].is_number()){ d.outlierStrength = data["outlierStrength"].get<double>(); }
+	if(data["rotationOutlierStrength"].is_number()){ d.rotationOutlierStrength = data["rotationOutlierStrength"].get<double>(); }
+	if(data["validateVelocity"].is_boolean()){ d.validateVelocity = data["validateVelocity"].get<bool>(); }
 	if(data["outlierPersistMs"].is_number()){ d.outlierPersistMs = data["outlierPersistMs"].get<double>(); }
 	if(data["maxPredictionMs"].is_number()){ d.maxPredictionMs = data["maxPredictionMs"].get<double>(); }
 	if(data["reacquireBlendMs"].is_number()){ d.reacquireBlendMs = data["reacquireBlendMs"].get<double>(); }
@@ -242,6 +244,8 @@ static ordered_json poseSmoothingDeviceInfo(const PoseSmoothingDeviceConfig& d){
 		{"rotationBeta", d.rotationBeta},
 		{"derivativeCutoffHz", d.derivativeCutoffHz},
 		{"outlierStrength", d.outlierStrength},
+		{"rotationOutlierStrength", d.rotationOutlierStrength},
+		{"validateVelocity", d.validateVelocity},
 		{"outlierPersistMs", d.outlierPersistMs},
 		{"maxPredictionMs", d.maxPredictionMs},
 		{"reacquireBlendMs", d.reacquireBlendMs},
@@ -541,6 +545,13 @@ void ConfigLoader::ParseConfig(){
 			parsePoseSmoothingDevice(ps["hmd"], psc.hmd);
 			parsePoseSmoothingDevice(ps["leftController"], psc.leftController);
 			parsePoseSmoothingDevice(ps["rightController"], psc.rightController);
+			if(ps["diagnostics"].is_object()){
+				json& dg = ps["diagnostics"];
+				if(dg["enable"].is_boolean()){ psc.diagnostics.enable = dg["enable"].get<bool>(); }
+				if(dg["maxEvents"].is_number()){ psc.diagnostics.maxEvents = dg["maxEvents"].get<int>(); }
+				if(dg["preMs"].is_number()){ psc.diagnostics.preMs = dg["preMs"].get<double>(); }
+				if(dg["postMs"].is_number()){ psc.diagnostics.postMs = dg["postMs"].get<double>(); }
+			}
 		}
 		if(data["forceTracking"].is_boolean()){
 			newConfig.forceTracking = data["forceTracking"].get<bool>();
@@ -828,6 +839,12 @@ void ConfigLoader::WriteInfo(){
 					{"hmd", poseSmoothingDeviceInfo(defaultSettings.poseSmoothing.hmd)},
 					{"leftController", poseSmoothingDeviceInfo(defaultSettings.poseSmoothing.leftController)},
 					{"rightController", poseSmoothingDeviceInfo(defaultSettings.poseSmoothing.rightController)},
+					{"diagnostics", {
+						{"enable", defaultSettings.poseSmoothing.diagnostics.enable},
+						{"maxEvents", defaultSettings.poseSmoothing.diagnostics.maxEvents},
+						{"preMs", defaultSettings.poseSmoothing.diagnostics.preMs},
+						{"postMs", defaultSettings.poseSmoothing.diagnostics.postMs},
+					}},
 				}},
 				{"forceTracking", defaultSettings.forceTracking},
 				{"forceTrackingHeadsetOnly", defaultSettings.forceTrackingHeadsetOnly},

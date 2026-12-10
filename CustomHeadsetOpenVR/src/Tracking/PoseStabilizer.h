@@ -78,6 +78,13 @@ struct DeviceParams {
 	bool fixedMode = false;
 	// Smooth the velocities that are handed to SteamVR for its own pose prediction.
 	bool filterVelocity = true;
+	// Largest plausible acceleration of the tracked device. The outlier threshold grows with 0.5 * a * dt^2 while a sample is
+	// being held, so this decides how long a transient jump stays recognisable as one. Hands can accelerate far harder than a head.
+	double maxAcceleration = 80.0;         // m/s^2   (controllers; the headset uses 20)
+	double maxAngularAcceleration = 60.0;  // rad/s^2 (controllers; the headset uses 30)
+	// Replace the device velocity with the velocity implied by the accepted poses when the two grossly disagree. SteamVR
+	// extrapolates every published pose with the published velocity, so a bad velocity becomes a visible jump.
+	bool validateVelocity = true;
 };
 
 struct StabilizerParams {
@@ -103,11 +110,41 @@ struct Sample {
 	bool rotationValid = true;
 };
 
+// Per-sample event bits reported in Output::events (for diagnostics; they do not change behaviour).
+enum EventBits : uint32_t {
+	EvPositionSpikeHeld = 1u << 0,        // position sample judged an outlier and held out of the output
+	EvRotationSpikeHeld = 1u << 1,
+	EvPositionSpikeRejected = 1u << 2,    // the signal returned to the old trajectory: the earlier deviation was a spike
+	EvRotationSpikeRejected = 1u << 3,
+	EvPositionRelocation = 1u << 4,       // a persistent jump was accepted as real
+	EvRotationRelocation = 1u << 5,
+	EvPositionReacquire = 1u << 6,        // position tracking came back after a loss
+	EvRotationReacquire = 1u << 7,
+	EvPositionLossStart = 1u << 8,
+	EvRotationLossStart = 1u << 9,
+	EvPredictionExpired = 1u << 10,       // grace period over, pose now held
+	EvCommonModeHold = 1u << 11,          // device held because it moved with the headset glitch
+	EvCommonModeAccepted = 1u << 12,      // the tracking space moved persistently, all devices were shifted together
+	EvVelocityOverride = 1u << 13,        // device linear velocity replaced by the pose-implied velocity
+	EvAngularVelocityOverride = 1u << 14,
+	EvDuplicateTimestamp = 1u << 15,      // no new information, previous output re-emitted
+	EvOutOfOrderTimestamp = 1u << 16,
+	EvGapReinit = 1u << 17,               // long gap, filter restarted
+};
+
 struct Output {
 	Vec3 position;
 	Quat rotation;
 	Vec3 velocity;
 	Vec3 angularVelocity;
+	// Diagnostics (valid for the sample that produced this output).
+	uint32_t events = 0;
+	double positionInnovation = 0;     // metres between the raw sample and the motion-model prediction
+	double rotationInnovation = 0;     // radians
+	double positionThreshold = 0;      // outlier threshold in force
+	double rotationThreshold = 0;
+	double spikeMagnitude = 0;         // peak innovation of the episode that just ended (metres / radians)
+	double spikeDurationSec = 0;      // how long that episode lasted
 	// True while the pose is bounded-predicted because tracking is lost (position or rotation).
 	bool predicted = false;
 	// True while the position / rotation channel is lost AND the prediction grace period has expired.
@@ -124,6 +161,11 @@ struct Stats {
 	uint32_t commonModeEvents = 0;
 	uint32_t predictionsStarted = 0;
 	uint32_t reacquisitions = 0;
+	uint32_t commonModeHolds = 0;
+	uint32_t velocityOverrides = 0;
+	uint32_t angularVelocityOverrides = 0;
+	uint32_t duplicateTimestamps = 0;
+	uint32_t outOfOrderTimestamps = 0;
 };
 
 // Rigid transform X' = R * X + t.
@@ -140,7 +182,9 @@ public:
 	bool IsInitialized() const { return initialized; }
 
 	// Computes the output for a sample. `hmdJump` (optional) is not used here; see MatchesJump.
-	void Process(const Sample& s, const DeviceParams& p, Output& out);
+	// suppressRelocation: an outlier is held but never accepted as a relocation by this filter alone (used while the device
+	// moves together with an unresolved headset glitch, see PoseStabilizer).
+	void Process(const Sample& s, const DeviceParams& p, Output& out, bool suppressRelocation = false);
 
 	// True if the sample is an outlier relative to this device's own prediction, but consistent with
 	// the rigid transform `w` applied to the prediction (i.e. the tracking space moved, not the device).
@@ -160,7 +204,8 @@ private:
 	struct Predicted {
 		Vec3 position;
 		Quat rotation;
-		double dt = 0;
+		double dt = 0;       // position channel
+		double rotDt = 0;    // rotation channel
 	};
 	struct Suspect {
 		bool active = false;
@@ -170,15 +215,26 @@ private:
 		Vec3 candPos;
 		Quat candRot;
 		Vec3 candVel;
+		double peak = 0;
+		double threshold = 0;  // outlier threshold at the first deviation: frozen for the whole episode
 	};
 
 	bool Predict(double t, Predicted& pr) const;
 	double PositionThreshold(const DeviceParams& p, double dt, double speed) const;
 	double RotationThreshold(const DeviceParams& p, double dt, double angularSpeed) const;
+	// Threshold in force right now: while an episode is being evaluated it stays frozen at its starting value, otherwise the
+	// allowances that grow with the held time (0.5*a*dt^2, 0.3*v*dt) would eventually exceed the deviation and the spike would be
+	// accepted as ordinary movement without any confirmation.
+	double EffectivePositionThreshold(const DeviceParams& p, double dt, double speed) const;
+	double EffectiveRotationThreshold(const DeviceParams& p, double dt, double angularSpeed) const;
 	void InitFromSample(const Sample& s);
 	Output BuildOutput(const Sample& s, const DeviceParams& p) const;
-	void ProcessPosition(const Sample& s, const DeviceParams& p, double dt, Output& o, bool& predicted, bool& beyondGrace);
-	void ProcessRotation(const Sample& s, const DeviceParams& p, double dt, Output& o, bool& predicted, bool& beyondGrace);
+	void ProcessPosition(const Sample& s, const DeviceParams& p, double dt, Output& o, bool& predicted, bool& beyondGrace, bool suppressRelocation);
+	void ProcessRotation(const Sample& s, const DeviceParams& p, double dt, Output& o, bool& predicted, bool& beyondGrace, bool suppressRelocation);
+	bool WindowVelocity(double now, const Vec3& pos, Vec3& v) const;
+	bool WindowAngularVelocity(double now, const Quat& rot, Vec3& w) const;
+	void PushPositionHistory(double t, const Vec3& p);
+	void PushRotationHistory(double t, const Quat& q);
 	// Restarts the position/rotation filter at the real pose after a tracking loss, a persistent jump or a long gap. The
 	// restarted filter is seeded with its steady-state lag (raw - v*tau) so it is already in the state the never-interrupted
 	// filter would have, and the visible difference to the last PUBLISHED pose is blended out as an offset.
@@ -192,7 +248,10 @@ private:
 	Output lastOutput;
 
 	// Last accepted raw sample (basis of the motion-model prediction).
-	double accTime = 0;
+	// Time of the last accepted sample of each channel. They MUST be separate: a held position channel (spike under evaluation)
+	// has to keep predicting from its own last accepted sample while the rotation channel keeps accepting samples.
+	double accPosTime = 0;
+	double accRotTime = 0;
 	Vec3 accPos;
 	Quat accRot;
 	Vec3 accVel;
@@ -230,6 +289,16 @@ private:
 	Vec3 holdAngVel;
 	double holdStartRot = 0;
 
+	// Short history of accepted samples, used to derive the pose-implied velocity over a window.
+	static constexpr int kHistory = 48;
+	struct PosHist { double t; Vec3 p; };
+	struct RotHist { double t; Quat q; };
+	PosHist posHist[kHistory] = {};
+	RotHist rotHist[kHistory] = {};
+	int posHistCount = 0, posHistHead = 0, rotHistCount = 0, rotHistHead = 0;
+	bool posExpiryReported = false;
+	bool rotExpiryReported = false;
+
 	// Loss tracking per channel.
 	bool posLost = false;
 	bool rotLost = false;
@@ -265,9 +334,12 @@ private:
 	PoseFilter filters[DeviceCount];
 
 	// Common-mode state.
-	bool hmdJumpValid = false;
+	bool hmdJumpValid = false;       // the headset is currently an unresolved outlier episode
 	double hmdJumpTime = 0;
+	double hmdEpisodeStart = 0;
+	bool coupledSeen = false;        // a controller moved with the headset during this episode
 	Rigid hmdJump;
+	void ApplyOriginShift(const Rigid& w, double t, const DeviceParams& hmdParams);
 	bool originBlendActive = false;
 	double originBlendStart = 0;
 	double originBlendDuration = 0.1;
@@ -277,6 +349,11 @@ private:
 	bool prevEnabled[DeviceCount] = {};
 	uint32_t commonModeEvents = 0;
 };
+
+// Outlier threshold floors (the part of the threshold that does not depend on speed) for a strength in 0..1.
+// Position: 30 cm * 0.1^strength  (strength 0.8 -> 4.8 cm, 1.0 -> 3.0 cm). Rotation: 40 deg * 0.1^strength.
+double PositionOutlierFloor(double strength);
+double RotationOutlierFloor(double strength);
 
 // Small math helpers shared with tests.
 double Dot(const Quat& a, const Quat& b);
