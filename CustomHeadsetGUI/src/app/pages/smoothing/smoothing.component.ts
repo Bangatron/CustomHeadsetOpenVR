@@ -1,4 +1,4 @@
-import { Component, effect, inject } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { MatSelectModule } from '@angular/material/select';
@@ -16,8 +16,9 @@ import { ResetButtonComponent } from '../../utilities/reset-button/reset-button.
 import { deepCopy } from '../../helpers';
 import { SystemReadyComponent } from '../../utilities/system-ready/system-ready.component';
 import {
-  ControllerLevel, HeadsetSensitivity, ProfileId, applyControllerLevel, applyHeadsetSensitivity, applyProfile, detectControllerLevel, detectHeadsetSensitivity,
-  detectProfile, glitchRejectionEnabled, positionThresholdCm, rotationThresholdDeg
+  GlitchMemory, GlitchRejectionDefaults, GlitchStrengths, HeadsetSensitivity, ProfileId, Steadiness, applyHeadsetSensitivity, applyProfile,
+  controllerBasicState, detectHeadsetSensitivity, detectProfile, effectiveRotationStrength, positionThresholdCm, rotationThresholdDeg,
+  setControllerGlitchRejection, setControllerSteadiness
 } from './smoothing-profiles';
 
 export type DeviceKey = 'hmd' | 'leftController' | 'rightController';
@@ -48,17 +49,13 @@ export type FieldDef = {
 export class SmoothingComponent {
   private dss = inject(DriverSettingService);
   private dis = inject(DriverInfoService);
-  root?: Settings;
-  ps?: PoseSmoothingConfig;
-  defaults?: PoseSmoothingConfig;
+  // Plain getters over the services' signals (no copies of references): the values are always the current ones.
+  get root(): Settings | undefined { return this.dss.values(); }
+  get ps(): PoseSmoothingConfig | undefined { return this.root?.poseSmoothing; }
+  get defaults(): PoseSmoothingConfig | undefined { return this.dis.values()?.defaultSettings?.poseSmoothing; }
 
-  constructor() {
-    effect(() => {
-      this.root = this.dss.values();
-      this.ps = this.root?.poseSmoothing;
-      this.defaults = this.dis.values()?.defaultSettings?.poseSmoothing;
-    });
-  }
+  /** Last non-zero spike-rejection strengths per controller, so switching glitch rejection off and on restores the user's values (this session). */
+  private glitchMemory: Partial<Record<DeviceKey, GlitchMemory>> = {};
 
   // ------------------------------------------------------------------ basic view
 
@@ -95,43 +92,89 @@ export class SmoothingComponent {
     this.afterBasicEdit();
   }
 
-  get controllerLevel(): ControllerLevel | 'custom' {
-    return this.ps ? detectControllerLevel(this.ps.leftController) : 'medium';
+  // ---- controllers: steadiness and glitch rejection are independent controls (see smoothing-profiles.ts)
+
+  private get controllerKeys(): DeviceKey[] { return ['leftController', 'rightController']; }
+
+  /** Are the settings of both controllers shown as one? Only if they are linked AND currently show the same basic state. */
+  get controllersShownTogether(): boolean {
+    const ps = this.ps;
+    if (!ps || !ps.linkControllers) { return false; }
+    const l = controllerBasicState(ps.leftController), r = controllerBasicState(ps.rightController);
+    return l.steadiness === r.steadiness && l.glitchRejection === r.glitchRejection;
   }
 
-  setControllerLevel(level: ControllerLevel | 'custom') {
+  /** The controllers that get their own row in the basic view. */
+  controllerRows(): DeviceKey[] {
+    return this.controllersShownTogether ? ['leftController'] : this.controllerKeys;
+  }
+
+  controllerTitle(dev: DeviceKey): string {
+    if (this.controllersShownTogether) { return $localize`Controllers`; }
+    return dev === 'leftController' ? $localize`Left controller` : $localize`Right controller`;
+  }
+
+  /** Linked controllers receive every basic edit individually (each keeps its own custom values); otherwise only the edited one. */
+  private editTargets(dev: DeviceKey): DeviceKey[] {
+    return this.ps?.linkControllers && dev !== 'hmd' ? this.controllerKeys : [dev];
+  }
+
+  controllerSteadiness(dev: DeviceKey): Steadiness | 'custom' {
+    return this.ps ? controllerBasicState(this.ps[dev]).steadiness : 'medium';
+  }
+
+  controllerGlitchRejection(dev: DeviceKey): boolean {
+    return !!this.ps && controllerBasicState(this.ps[dev]).glitchRejection;
+  }
+
+  setControllerSteadiness(dev: DeviceKey, level: Steadiness | 'custom') {
     if (!this.ps || level === 'custom') { return; }
-    const keep = glitchRejectionEnabled(this.ps.leftController) || level === 'off';
-    applyControllerLevel(this.ps.leftController, level, keep);
-    applyControllerLevel(this.ps.rightController, level, keep);
-    this.afterBasicEdit();
-  }
-
-  get controllerGlitchRejection(): boolean {
-    return !!this.ps && glitchRejectionEnabled(this.ps.leftController);
-  }
-
-  setControllerGlitchRejection(on: boolean) {
-    if (!this.ps) { return; }
-    const level = detectControllerLevel(this.ps.leftController);
-    const target: ControllerLevel = level === 'off' || level === 'custom' ? 'medium' : level;
-    for (const c of [this.ps.leftController, this.ps.rightController]) {
-      if (level === 'custom') {
-        c.outlierStrength = on ? (this.defaults?.leftController.outlierStrength ?? 0.8) : 0;
-        c.rotationOutlierStrength = on ? (this.defaults?.leftController.rotationOutlierStrength ?? 0.7) : 0;
-      } else {
-        applyControllerLevel(c, target, on);
-      }
+    for (const t of this.editTargets(dev)) {
+      setControllerSteadiness(this.ps[t], level, this.memoryFor(t));
     }
     this.afterBasicEdit();
+  }
+
+  setControllerGlitchRejection(dev: DeviceKey, on: boolean) {
+    if (!this.ps) { return; }
+    for (const t of this.editTargets(dev)) {
+      setControllerGlitchRejection(this.ps[t], on, this.glitchFallback(t), this.memoryFor(t));
+    }
+    this.afterBasicEdit();
+  }
+
+  private memoryFor(dev: DeviceKey): GlitchMemory {
+    return this.glitchMemory[dev] ??= {};
+  }
+
+  /** The strengths used when glitch rejection is switched on and nothing was remembered: the driver defaults, else the built-in ones. */
+  private glitchFallback(dev: DeviceKey): GlitchStrengths {
+    const d = this.defaults?.[dev];
+    const pos = d && (d.outlierStrength ?? 0) > 0 ? d.outlierStrength : GlitchRejectionDefaults.outlierStrength;
+    const rot = d && effectiveRotationStrength(d) > 0 ? effectiveRotationStrength(d) : GlitchRejectionDefaults.rotationOutlierStrength;
+    return { outlierStrength: pos, rotationOutlierStrength: rot };
+  }
+
+  /** Things that are active but cannot be seen in the basic view. */
+  controllerNotice(dev: DeviceKey): string | undefined {
+    const c = this.ps?.[dev];
+    if (c && c.enable !== false && (c.maxPredictionMs ?? 0) > 0) {
+      return $localize`Tracking-loss prediction is on for this controller (set in Advanced settings).`;
+    }
+    return this.controllersShownTogether || !this.ps?.linkControllers ? undefined
+      : $localize`The two controllers currently differ, so they are shown separately. A change made here is applied to both, each keeping its own other settings.`;
   }
 
   /** "Rejects position jumps above about 4.8 cm and rotation jumps above about 8°" for the given device. */
   thresholdHint(dev: DeviceKey): string {
     const c = this.ps?.[dev];
-    if (!c || c.outlierStrength <= 0) { return $localize`Position spike rejection is off.`; }
+    if (!c || c.enable === false || (c.outlierStrength ?? 0) <= 0 && effectiveRotationStrength(c) <= 0) { return $localize`Spike rejection is off.`; }
+    const rotStrength = effectiveRotationStrength(c);
+    if ((c.outlierStrength ?? 0) <= 0) {
+      const deg = rotationThresholdDeg(rotStrength).toFixed(0);
+      return $localize`Rotation jumps above about ${deg}:deg:° are not accepted immediately. Position spike rejection is off.`;
+    }
     const cm = positionThresholdCm(c.outlierStrength).toFixed(1);
-    const rotStrength = c.rotationOutlierStrength >= 0 ? c.rotationOutlierStrength : c.outlierStrength;
     if (rotStrength <= 0) { return $localize`Position jumps above about ${cm}:cm: cm are not accepted immediately. Rotation spike rejection is off.`; }
     const deg = rotationThresholdDeg(rotStrength).toFixed(0);
     return $localize`Position jumps above about ${cm}:cm: cm and rotation jumps above about ${deg}:deg:° are not accepted immediately.`;
@@ -140,9 +183,6 @@ export class SmoothingComponent {
   private afterBasicEdit() {
     if (!this.ps) { return; }
     this.ps.preset = detectProfile(this.ps);
-    if (this.ps.linkControllers) {
-      this.ps.rightController = deepCopy(this.ps.leftController);
-    }
     this.save();
   }
 
@@ -223,53 +263,59 @@ export class SmoothingComponent {
     if (!this.ps) { return; }
     const v = typeof value === 'string' ? parseFloat(value) : value;
     if (typeof v === 'number' && isNaN(v)) { return; }
-    (this.ps[dev] as any)[key] = v;
-    this.afterAdvancedEdit(dev);
+    for (const t of this.editTargets(dev)) {
+      (this.ps[t] as any)[key] = v;  // only this one value, on each linked controller
+    }
+    this.afterAdvancedEdit();
   }
 
   resetField(dev: DeviceKey, key: keyof PoseSmoothingDeviceConfig) {
     if (!this.ps || !this.defaults) { return; }
-    (this.ps[dev] as any)[key] = this.defaults[dev][key];
-    this.afterAdvancedEdit(dev);
+    for (const t of this.editTargets(dev)) {
+      (this.ps[t] as any)[key] = this.defaults[t][key];
+    }
+    this.afterAdvancedEdit();
   }
 
-  private afterAdvancedEdit(dev: DeviceKey) {
+  private afterAdvancedEdit() {
     if (!this.ps) { return; }
-    if (this.ps.linkControllers && dev === 'leftController') {
-      this.ps.rightController = deepCopy(this.ps.leftController);
-    }
     this.ps.preset = detectProfile(this.ps);
     this.save();
   }
 
   onGlobalChange() { this.save(); }
 
+  /** Turning "link" on is an explicit request to use the left controller's settings for both, so it copies them to the right controller. */
   onLinkChange() {
     if (this.ps?.linkControllers) {
       this.ps.rightController = deepCopy(this.ps.leftController);
+      this.ps.preset = detectProfile(this.ps);
     }
     this.save();
   }
 
+  // The diagnostics block may be missing when the driver is older than this GUI.
+  private static readonly DiagFallback: PoseDiagnosticsConfig = { enable: true, maxEvents: 40, preMs: 400, postMs: 300 };
+
   getDiag(key: keyof PoseDiagnosticsConfig): any {
-    return this.ps ? this.ps.diagnostics[key] : undefined;
+    return this.ps?.diagnostics?.[key] ?? SmoothingComponent.DiagFallback[key];
   }
 
   setDiag(key: keyof PoseDiagnosticsConfig, value: any) {
     if (!this.ps) { return; }
     const v = typeof value === 'string' ? parseFloat(value) : value;
     if (typeof v === 'number' && isNaN(v)) { return; }
-    (this.ps.diagnostics as any)[key] = v;
+    (this.ps.diagnostics ??= { ...SmoothingComponent.DiagFallback } as PoseDiagnosticsConfig)[key] = v as never;
     this.save();
   }
 
   isDiagDefault(key: keyof PoseDiagnosticsConfig): boolean {
-    return !this.defaults || this.ps?.diagnostics[key] === this.defaults.diagnostics[key];
+    return !this.defaults?.diagnostics || this.getDiag(key) === this.defaults.diagnostics[key];
   }
 
   resetDiag(key: keyof PoseDiagnosticsConfig) {
-    if (this.ps && this.defaults) {
-      (this.ps.diagnostics as any)[key] = this.defaults.diagnostics[key];
+    if (this.ps && this.defaults?.diagnostics) {
+      (this.ps.diagnostics ??= { ...SmoothingComponent.DiagFallback } as PoseDiagnosticsConfig)[key] = this.defaults.diagnostics[key] as never;
       this.save();
     }
   }
@@ -280,6 +326,7 @@ export class SmoothingComponent {
     const reset = deepCopy(this.defaults) as PoseSmoothingConfig;
     reset.enable = enable;
     Object.assign(this.ps, reset);
+    this.glitchMemory = {};
     this.save();
   }
 

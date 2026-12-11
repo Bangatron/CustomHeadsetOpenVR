@@ -3,7 +3,7 @@
 Everything here is **simulation**. It proves the logic of the stabilizer, the diagnostics and the GUI profile code against synthetic pose
 sequences. It does not prove anything about the Dream Air hardware.
 
-## Stabilizer + diagnostics (`PoseStabilizerTests.cpp`, 277 checks)
+## Stabilizer + diagnostics (`PoseStabilizerTests.cpp`, 294 checks)
 
 `PoseStabilizer` and `PoseDiagnostics` have no OpenVR/PVR/DirectX dependency, so the tests build with any C++17 compiler.
 The diagnostics writer thread needs a thread library.
@@ -33,14 +33,18 @@ The real `robocopy` on Windows is not exercised.
 pwsh -NoProfile -File Tests/DriverScripts.Tests.ps1
 ```
 
-## GUI logic and structure (`CustomHeadsetGUI/tests/smoothing-profiles.test.mjs`, 10 checks)
+## GUI (`CustomHeadsetGUI/tests`, 33 tests)
 
 ```
 cd CustomHeadsetGUI && npm run test:smoothing
 ```
 
-Checks the profile/level logic, that the GUI profiles equal the driver defaults parsed from `Config.h`, that Advanced settings are collapsed
-on load, that the basic view has no sliders or filter jargon, and that every driver parameter is still reachable in Advanced.
+Type-checks the app, bundles the code under test with esbuild (`tests/build.mjs`) and runs two files with Node's test runner:
+
+* `smoothing-profiles.test.mjs`: logic module and page structure (collapsed Advanced panel, no sliders in the basic view, every driver parameter
+  reachable, GUI profiles equal the driver defaults parsed from `Config.h`).
+* `smoothing-component.test.mjs`: the **real `SmoothingComponent` class** instantiated in an Angular injection context with fake services.
+  Every combination of *Controller steadiness* and *Reject controller tracking glitches*, in both directions, linked and unlinked, left and right.
 
 ## Investigation programs (not part of the test run)
 

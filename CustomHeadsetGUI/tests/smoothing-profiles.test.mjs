@@ -4,35 +4,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { defaultConfig, root } from './support.mjs';
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const root = path.resolve(here, '..');
-const P = await import(path.join(here, '.build', 'pages', 'smoothing', 'smoothing-profiles.js'));
+const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+const P = await import('./.build/profiles.mjs');
 const read = (...p) => fs.readFileSync(path.join(root, ...p), 'utf8');
-
-// ---- driver defaults parsed from Config.h so GUI and driver cannot drift apart silently
-function driverDefaults() {
-  const h = fs.readFileSync(path.resolve(root, '..', 'CustomHeadsetOpenVR', 'src', 'Config', 'Config.h'), 'utf8');
-  const struct = h.slice(h.indexOf('struct PoseSmoothingDeviceConfig{'), h.indexOf('struct PoseDiagnosticsConfig{'));
-  const dev = {};
-  for (const m of struct.matchAll(/^\s*(?:bool|double)\s+(\w+)\s*=\s*([^;]+);/gm)) {
-    dev[m[1]] = m[2] === 'true' ? true : m[2] === 'false' ? false : parseFloat(m[2]);
-  }
-  const ctor = h.slice(h.indexOf('PoseSmoothingConfig(){'), h.indexOf('};', h.indexOf('PoseSmoothingConfig(){')));
-  const ctrl = { ...dev };
-  for (const m of ctor.matchAll(/c->(\w+)\s*=\s*([^;]+);/g)) {
-    ctrl[m[1]] = m[2] === 'true' ? true : m[2] === 'false' ? false : parseFloat(m[2]);
-  }
-  return { hmd: dev, controller: ctrl };
-}
-
-function defaultConfig() {
-  const d = driverDefaults();
-  return { enable: false, preset: 'dreamair', intensity: 1, mode: 'adaptive', commonModeDetection: true, linkControllers: true,
-    hmd: { ...d.hmd }, leftController: { ...d.controller }, rightController: { ...d.controller },
-    diagnostics: { enable: true, maxEvents: 40, preMs: 400, postMs: 300 } };
-}
 
 test('threshold readout matches the driver formulas', () => {
   assert.ok(Math.abs(P.positionThresholdCm(0.4) - 11.94) < 0.01);
@@ -80,21 +56,48 @@ test('headset sensitivity levels and customisation detection', () => {
   assert.ok(P.positionThresholdCm(0.4) > 10);
 });
 
-test('controller levels, off, and glitch rejection are independent', () => {
+test('controller levels: the level only describes continuous filtering and the device state is distinguished', () => {
   const ps = defaultConfig();
+  const c = ps.leftController;
   for (const level of ['light', 'medium', 'strong']) {
-    P.applyControllerLevel(ps.leftController, level, true);
-    assert.equal(P.detectControllerLevel(ps.leftController), level);
-    P.applyControllerLevel(ps.leftController, level, false);
-    assert.equal(P.detectControllerLevel(ps.leftController), level, 'glitch rejection does not change the steadiness level');
-    assert.equal(P.glitchRejectionEnabled(ps.leftController), false);
+    P.setControllerSteadiness(c, level);
+    assert.equal(P.detectControllerLevel(c), level);
+    assert.equal(c.enable, true);
   }
-  P.applyControllerLevel(ps.leftController, 'off', true);
-  assert.equal(P.detectControllerLevel(ps.leftController), 'off');
+  // filtering off but device enabled (glitch rejection only) is not the same as the whole stabilizer being disabled
+  P.setControllerSteadiness(c, 'off');
+  assert.equal(P.detectControllerLevel(c), 'off', 'enabled device, no continuous filtering');
+  assert.equal(P.glitchRejectionActive(c), true);
+  P.setControllerGlitchRejection(c, false);
+  assert.equal(c.enable, false);
+  assert.equal(P.detectControllerLevel(c), 'disabled', 'both aspects off = whole stabilizer disabled for the device');
   const x = defaultConfig();
   x.leftController.positionMinCutoffHz = 1.7;
   assert.equal(P.detectControllerLevel(x.leftController), 'custom');
   assert.equal(P.detectProfile(x), 'custom');
+  x.leftController.positionMinCutoffHz = 1.5;
+  x.leftController.filterRotation = false;
+  assert.equal(P.detectControllerLevel(x.leftController), 'custom', 'smoothing only one channel is custom');
+});
+
+test('levels contain only filter parameters (no spike-rejection strengths)', () => {
+  for (const level of ['light', 'medium', 'strong']) {
+    assert.deepEqual(Object.keys(P.SteadinessSettings[level]).sort(), ['filterPosition', 'filterRotation', 'positionBeta', 'positionMinCutoffHz', 'rotationBeta', 'rotationMinCutoffHz']);
+  }
+});
+
+test('effective rotation strength and glitch rejection tolerate missing and sentinel values', () => {
+  const c = defaultConfig().leftController;
+  c.rotationOutlierStrength = -1;
+  assert.equal(P.effectiveRotationStrength(c), c.outlierStrength);
+  delete c.rotationOutlierStrength;
+  assert.equal(P.effectiveRotationStrength(c), c.outlierStrength);
+  c.outlierStrength = 0; c.rotationOutlierStrength = 0.5;
+  assert.equal(P.glitchRejectionConfigured(c), true, 'rotation-only rejection counts');
+  c.rotationOutlierStrength = 0;
+  assert.equal(P.glitchRejectionConfigured(c), false);
+  c.outlierStrength = 0.8; c.enable = false;
+  assert.equal(P.glitchRejectionActive(c), false, 'configured but the device is disabled: not in effect');
 });
 
 test('settings of the first version (old presets) are shown as Custom', () => {

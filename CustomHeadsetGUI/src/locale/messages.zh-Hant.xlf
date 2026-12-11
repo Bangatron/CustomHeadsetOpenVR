@@ -1734,10 +1734,6 @@
         <source>Link left and right controller settings</source>
         <target state="translated">連動左右控制器設定</target>
       </trans-unit>
-      <trans-unit id="6537970943285444926" datatype="html">
-        <source>Use the same settings for both controllers. Turn off to tune them separately.</source>
-        <target state="translated">兩隻控制器使用相同設定。關閉後可分別調整。</target>
-      </trans-unit>
       <trans-unit id="3038570152291083324" datatype="html">
         <source>Smooth position</source>
         <target state="translated">平滑位置</target>
@@ -1902,10 +1898,6 @@
         <source>Controller steadiness</source>
         <target state="translated">控制器穩定度</target>
       </trans-unit>
-      <trans-unit id="9096024263961630370" datatype="html">
-        <source>How strongly small controller shake is smoothed. Light keeps the controllers as responsive as possible, Strong gives the steadiest aim but adds a little delay. Smoothing relaxes automatically while you move quickly.</source>
-        <target state="translated">控制器的細微晃動被平滑的程度。「輕」盡量保持靈敏，「強」瞄準最穩定但略增延遲。快速移動時平滑效果會自動放寬。</target>
-      </trans-unit>
       <trans-unit id="628276971897584928" datatype="html">
         <source>Medium (recommended)</source>
         <target state="translated">中（建議）</target>
@@ -1913,10 +1905,6 @@
       <trans-unit id="1087096354236766248" datatype="html">
         <source>Reject controller tracking glitches</source>
         <target state="translated">剔除控制器追蹤異常</target>
-      </trans-unit>
-      <trans-unit id="7799700690389100389" datatype="html">
-        <source>Ignores brief controller jumps that are too fast to be real movement (the sudden zipping of a controller). Works together with the steadiness setting.</source>
-        <target state="translated">忽略快到不可能是真實動作的控制器瞬間跳變（控制器突然飛竄）。與穩定度設定搭配運作。</target>
       </trans-unit>
       <trans-unit id="6662780688919416286" datatype="html">
         <source>If the headset and a controller both jump by the same amount at once, they are held together. If it was a brief glitch it is discarded for all of them; if it persists it is accepted by all of them at the same moment.</source>
@@ -1942,10 +1930,6 @@
         <source>Validate velocity against movement</source>
         <target state="translated">以實際移動驗證速度</target>
       </trans-unit>
-      <trans-unit id="7044882285547938272" datatype="html">
-        <source>SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead.</source>
-        <target state="translated">SteamVR 會以驅動程式回報的速度外插每一個姿勢，因此錯誤的速度會讓裝置向前跳。當回報的速度與姿勢實際移動嚴重不符時，改用由移動推算出的速度。</target>
-      </trans-unit>
       <trans-unit id="2091674896284904671" datatype="html">
         <source>Diagnostics</source>
         <target state="translated">診斷</target>
@@ -1969,10 +1953,6 @@
       <trans-unit id="5715687442971678553" datatype="html">
         <source>Reset all stabilization settings to defaults</source>
         <target state="translated">將所有穩定化設定重設為預設值</target>
-      </trans-unit>
-      <trans-unit id="508136376993861854" datatype="html">
-        <source>Position spike rejection is off.</source>
-        <target state="translated">位置突波剔除已關閉。</target>
       </trans-unit>
       <trans-unit id="2436682207151582507" datatype="html">
         <source>Position jumps above about <x id="cm" equiv-text="cm"/> cm are not accepted immediately. Rotation spike rejection is off.</source>
@@ -2021,6 +2001,38 @@
       <trans-unit id="8771539548681477401" datatype="html">
         <source>A jump must stay in its new place at least this long before it is accepted as a real move. Longer rejects longer glitches but delays genuine relocations. Rejected spikes are logged with their duration in the diagnostics.</source>
         <target state="translated">跳變必須在新位置停留至少這麼久，才會被視為真正的移動。較長可剔除較長的異常，但會延遲真實的重新定位。被剔除的突波會連同持續時間記錄在診斷中。</target>
+      </trans-unit>
+      <trans-unit id="4453885946009386993" datatype="html">
+        <source>How strongly small controller shake is smoothed. Off = no smoothing at all. Light keeps the controllers as responsive as possible, Strong gives the steadiest aim but adds a little delay. Smoothing relaxes automatically while you move quickly. Independent of glitch rejection.</source>
+        <target state="translated">控制器的細微晃動被平滑的程度。關閉 = 完全不平滑。「輕」盡量保持靈敏，「強」瞄準最穩定但略增延遲。快速移動時平滑效果會自動放寬。與異常剔除各自獨立。</target>
+      </trans-unit>
+      <trans-unit id="7767476868534211121" datatype="html">
+        <source>Ignores brief controller jumps that are too fast to be real movement (the sudden zipping of a controller). Works on its own: it does not turn smoothing on, and the steadiness setting does not turn it on or off.</source>
+        <target state="translated">忽略快到不可能是真實動作的控制器瞬間跳變（控制器突然飛竄）。可單獨運作：不會開啟平滑化，穩定度設定也不會使其開啟或關閉。</target>
+      </trans-unit>
+      <trans-unit id="3638669047235227007" datatype="html">
+        <source>Use the same settings for both controllers. Turning this on copies the left controller&apos;s settings to the right controller. Turn it off to tune them separately.</source>
+        <target state="translated">兩隻控制器使用相同設定。開啟時會把左控制器的設定複製到右控制器。關閉後可分別調整。</target>
+      </trans-unit>
+      <trans-unit id="688197966213836903" datatype="html">
+        <source>Tracking-loss prediction is on for this controller (set in Advanced settings).</source>
+        <target state="translated">此控制器已啟用追蹤遺失預測（於進階設定中設定）。</target>
+      </trans-unit>
+      <trans-unit id="5813600913901530069" datatype="html">
+        <source>The two controllers currently differ, so they are shown separately. A change made here is applied to both, each keeping its own other settings.</source>
+        <target state="translated">兩隻控制器目前設定不同，因此分開顯示。在此所做的變更會套用到兩者，各自保留其他設定。</target>
+      </trans-unit>
+      <trans-unit id="7727266234132899216" datatype="html">
+        <source>Spike rejection is off.</source>
+        <target state="translated">突波剔除已關閉。</target>
+      </trans-unit>
+      <trans-unit id="6095303019619283577" datatype="html">
+        <source>Rotation jumps above about <x id="deg" equiv-text="deg"/>° are not accepted immediately. Position spike rejection is off.</source>
+        <target state="translated">超過約 <x id="deg" equiv-text="deg"/>° 的旋轉跳變不會被立即接受。位置突波剔除已關閉。</target>
+      </trans-unit>
+      <trans-unit id="2616240799490754702" datatype="html">
+        <source>SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead. This only ever replaces the reported velocity; the position and rotation themselves are never changed by it.</source>
+        <target state="translated">SteamVR 會以驅動程式回報的速度外插每一個姿勢，因此錯誤的速度會讓裝置向前跳。當回報的速度與姿勢實際移動嚴重不符時，改用由移動推算出的速度。這只會取代回報的速度，位置與旋轉本身不會因此被更改。</target>
       </trans-unit>
     </body>
   </file>

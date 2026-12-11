@@ -149,6 +149,17 @@ Pose stabilizer synthetic evaluation (sensor noise: 0.5 mm / 0.15 deg, 500 Hz un
 [H9. headset: degraded device velocity (zero) does not cause false rejection of fast head movement]
   zero velocity reported, 1.6 m/s / 570 deg/s head motion: 0 samples held out
 
+[G1. the four controller combinations (steadiness x glitch rejection) behave as the GUI promises]
+  Off + rejection OFF  (device disabled)         accepted samples identical to raw: yes | spike rejected: no  (leak 10.09 cm) | jitter x1.0 | false holds in motion 0
+  Off + rejection ON   (spike rejection only)    accepted samples identical to raw: yes | spike rejected: yes (leak  0.15 cm) | jitter x1.0 | false holds in motion 0
+  Medium + rejection OFF (smoothing only)        accepted samples identical to raw: no  | spike rejected: no  (leak  9.89 cm) | jitter x7.7 | false holds in motion 0
+  Medium + rejection ON  (both)                  accepted samples identical to raw: no  | spike rejected: yes (leak  0.01 cm) | jitter x7.7 | false holds in motion 0
+
+[V1. raw passthrough versus velocity override: position and rotation stay raw, only a grossly inconsistent velocity may be replaced]
+  validateVelocity OFF: position identical to raw: yes, rotation identical: yes, samples whose published velocity differs from raw: 0 (overrides counted: 0)
+  validateVelocity ON : position identical to raw: yes, rotation identical: yes, samples whose published velocity differs from raw: 10 (overrides counted: 10)
+  ordinary fast head motion, validation ON: samples with a replaced velocity: 0
+
 [C1. controller: jitter reduction during slow aiming movement]
   slow aim (10 cm/s, 6 deg/s): position jitter x16.6, rotation jitter x44.2, effective lag 22.5 ms
 
@@ -190,9 +201,9 @@ Pose stabilizer synthetic evaluation (sensor noise: 0.5 mm / 0.15 deg, 500 Hz un
   8 glitches, cap 2: 2 captured, 42 suppressed
 
 [D5. diagnostics: the writer thread saves CSV files asynchronously]
-  event files written: 2 (FilesWritten 2), summary.csv has header + 2 rows: yes, directory /tmp/posediag-160534948035
+  event files written: 2 (FilesWritten 2), summary.csv has header + 2 rows: yes, directory /tmp/posediag-13522524957
 
 [D6. cost of the always-on parts (informational; the tracking thread has a 2 ms budget)]
-  stabilizer Update: 0.34 us/sample, diagnostics Record: 0.21 us/sample (0.08% of a 2 ms tick for three devices)
+  stabilizer Update: 0.33 us/sample, diagnostics Record: 0.21 us/sample (0.08% of a 2 ms tick for three devices)
 
-277 checks, 0 failed
+294 checks, 0 failed

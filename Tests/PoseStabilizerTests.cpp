@@ -1765,6 +1765,104 @@ static void TestPerChannelClocks() {
 	CHECK(leak < 4.0, "worst error %.1f cm", leak);
 }
 
+
+// ================================================================ the four GUI combinations at the stabilizer level
+
+static void TestControllerCombinations() {
+	Header("G1. the four controller combinations (steadiness x glitch rejection) behave as the GUI promises");
+	struct Combo { const char* name; bool enable; bool filter; bool rejection; };
+	const Combo combos[] = {
+		{"Off + rejection OFF  (device disabled)", false, false, false},
+		{"Off + rejection ON   (spike rejection only)", true, false, true},
+		{"Medium + rejection OFF (smoothing only)", true, true, false},
+		{"Medium + rejection ON  (both)", true, true, true},
+	};
+	for (const Combo& cb : combos) {
+		DeviceParams p = ControllerParams();
+		p.enable = cb.enable;
+		p.pos.filter = p.rot.filter = cb.filter;
+		p.pos.outlierStrength = cb.rejection ? 0.8 : 0.0;
+		p.rot.outlierStrength = cb.rejection ? 0.7 : 0.0;
+		p.maxPredictionSec = 0.0;
+
+		// 1. ordinary noisy motion: is every accepted sample the raw sample, or is it smoothed?
+		PoseStabilizer st = Single(p);
+		Series s = Generate(HandMotion, UniformTimes(3.0, 500), Noise(), 280);
+		Result r = Run(st, DeviceRightController, s);
+		bool exact = true;
+		for (size_t i = 0; i < s.raw.size(); i++) exact &= SamePosition(r.out[i], s.raw[i]);
+		const int heldInMotion = CountEvents(r, EvPositionSpikeHeld | EvRotationSpikeHeld);
+
+		// 2. a 10 cm / 12 ms spike on a still controller
+		PoseStabilizer st2 = Single(p);
+		Series s2 = Generate([](double) { return StaticTruth(); }, UniformTimes(3.0, 500), Noise(), 281);
+		AddPositionOffset(s2, 750, 6, {0.10, 0, 0});
+		Result r2 = Run(st2, DeviceRightController, s2);
+		const double leak = MaxOf(PosErr(r2.out, s2, 740, 800)) * 100;
+		const bool rejected = r2.stats.positionSpikesRejected == 1;
+
+		// 3. stationary jitter
+		PoseStabilizer st3 = Single(p);
+		Series s3 = Generate([](double) { return StaticTruth(); }, UniformTimes(4.0, 500), Noise(), 282);
+		Result r3 = Run(st3, DeviceRightController, s3);
+		const double jitter = Rms(RawPosErr(s3, 250, s3.raw.size())) / Rms(PosErr(r3.out, s3, 250, s3.raw.size()));
+
+		std::printf("  %-46s accepted samples identical to raw: %-3s | spike rejected: %-3s (leak %5.2f cm) | jitter x%.1f | false holds in motion %d\n", cb.name, exact ? "yes" : "no",
+			rejected ? "yes" : "no", leak, jitter, heldInMotion);
+		CHECK(heldInMotion == 0, "%s: false holds", cb.name);
+		if (!cb.enable) {
+			CHECK(exact && !rejected && leak > 9.0 && std::fabs(jitter - 1.0) < 1e-9, "%s must be completely original tracking", cb.name);
+		} else if (!cb.filter) {
+			CHECK(exact, "%s: continuous filtering must be off (samples identical to raw)", cb.name);
+			CHECK(rejected && leak < 1.0, "%s: the spike must be rejected", cb.name);
+			CHECK(std::fabs(jitter - 1.0) < 1e-9, "%s: no jitter reduction without smoothing", cb.name);
+		} else if (!cb.rejection) {
+			CHECK(!exact && jitter > 4.0, "%s: continuous filtering must be on", cb.name);
+			CHECK(!rejected && r2.stats.positionSpikesRejected == 0 && CountEvents(r2, EvPositionSpikeHeld) == 0, "%s: no outlier rejection may happen", cb.name);
+			CHECK(leak > 3.0, "%s: the spike is only smoothed, not rejected (leak %.2f cm)", cb.name, leak);
+		} else {
+			CHECK(!exact && jitter > 4.0 && rejected && leak < 1.0, "%s: smoothing plus rejection", cb.name);
+		}
+	}
+
+	Header("V1. raw passthrough versus velocity override: position and rotation stay raw, only a grossly inconsistent velocity may be replaced");
+	for (int validate = 0; validate < 2; validate++) {
+		DeviceParams p = ControllerParams();
+		p.pos.filter = p.rot.filter = false;
+		p.pos.outlierStrength = p.rot.outlierStrength = 0.0;  // nothing but the velocity check can change anything
+		p.validateVelocity = validate == 1;
+		PoseStabilizer st = Single(p);
+		Series s = Generate(HandMotion, UniformTimes(4.0, 500), Noise(), 283);
+		for (size_t i = 1000; i < 1010; i++) s.raw[i].velocity = {0, 0, -9.0};  // velocity glitch only
+		Result r = Run(st, DeviceRightController, s);
+		bool posExact = true, rotExact = true;
+		int velDiffers = 0;
+		for (size_t i = 0; i < s.raw.size(); i++) {
+			posExact &= SamePosition(r.out[i], s.raw[i]);
+			rotExact &= AngleBetween(r.out[i].rotation, s.raw[i].rotation) < 1e-6;
+			if (std::memcmp(&r.out[i].velocity, &s.raw[i].velocity, sizeof(Vec3)) != 0) velDiffers++;
+		}
+		std::printf("  validateVelocity %s: position identical to raw: %s, rotation identical: %s, samples whose published velocity differs from raw: %d (overrides counted: %u)\n", validate ? "ON " : "OFF",
+			posExact ? "yes" : "NO", rotExact ? "yes" : "NO", velDiffers, r.stats.velocityOverrides);
+		CHECK(posExact && rotExact, "position and rotation must stay raw regardless of velocity validation");
+		if (validate) {
+			CHECK(velDiffers > 0 && velDiffers <= 14 && r.stats.velocityOverrides >= 1, "only the glitching velocity samples may be replaced (%d)", velDiffers);
+		} else {
+			CHECK(velDiffers == 0 && r.stats.velocityOverrides == 0, "with validation off the velocity is always the raw velocity");
+		}
+	}
+	{
+		// ordinary motion with validation on: the velocity is also untouched
+		PoseStabilizer st = Single(HeadsetSpikeParams(), DeviceHmd);
+		Series s = Generate(HeadFast, UniformTimes(4.0, 500), Noise(), 284);
+		Result r = Run(st, DeviceHmd, s);
+		int velDiffers = 0;
+		for (size_t i = 0; i < s.raw.size(); i++) if (std::memcmp(&r.out[i].velocity, &s.raw[i].velocity, sizeof(Vec3)) != 0) velDiffers++;
+		std::printf("  ordinary fast head motion, validation ON: samples with a replaced velocity: %d\n", velDiffers);
+		CHECK(velDiffers == 0, "velocity replaced during ordinary motion");
+	}
+}
+
 static void TestMasterAndLive() {
 	Header("13. live reconfiguration & device reset");
 	PoseStabilizer st;
@@ -1823,6 +1921,7 @@ int main(int argc, char** argv) {
 	TestIntensity();
 	TestPerChannelClocks();
 	TestHeadsetSpikeRejection();
+	TestControllerCombinations();
 	TestControllerBehaviours();
 	TestCommonModeTransient();
 	TestDiagnostics();

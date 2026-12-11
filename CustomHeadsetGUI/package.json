@@ -12,7 +12,7 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "tauri": "tauri",
-    "test:smoothing": "tsc src/app/pages/smoothing/smoothing-profiles.ts --outDir tests/.build --module es2022 --target es2022 --moduleResolution bundler --skipLibCheck && echo '{\"type\":\"module\"}' > tests/.build/package.json && node --test tests/smoothing-profiles.test.mjs"
+    "test:smoothing": "node generate-env.js && tsc -p tsconfig.app.json --noEmit && node tests/build.mjs && node --test tests/smoothing-profiles.test.mjs tests/smoothing-component.test.mjs"
   },
   "private": true,
   "dependencies": {

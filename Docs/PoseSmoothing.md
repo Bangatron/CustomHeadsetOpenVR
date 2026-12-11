@@ -53,8 +53,18 @@ switched off, the published pose is byte-identical to the original driver.
 
 **Continuous filtering (controllers; headset off by default).** One Euro on the 3D position vector (one shared smoothing factor, no
 directional distortion) and quaternion SLERP for rotation (sign-aligned, never Euler). Variable `dt` throughout. The velocities handed to
-SteamVR use the same adaptive factor and fade to zero at rest. With `filterPosition`/`filterRotation` off, the channel is passed through
-unmodified: every accepted sample is the raw sample (bit for bit for position and velocity), so there is zero filtering latency.
+SteamVR use the same adaptive factor and fade to zero at rest.
+
+*What "unfiltered" means precisely.* With `filterPosition` / `filterRotation` off, that channel has no continuous filter: **when a sample is
+accepted, the published position (rotation) is the raw position (rotation)**, so continuous filtering adds no latency (position bit for bit;
+rotation numerically identical, the quaternion is only re-normalized). This statement is about **position and rotation**. Three other things
+can still make the published pose differ from the raw pose while a filter is off, and they are separate, individually switchable features:
+
+1. *Spike rejection* replaces samples that are being held out as suspects by the held trajectory (that is its purpose);
+2. *tracking-loss prediction* (controllers only, off by default);
+3. *the velocity*: with `validateVelocity` on, the published **velocity** (not the position or rotation) is replaced by the velocity implied by
+   the accepted poses, but only when the reported velocity grossly disagrees with the pose's motion. In ordinary motion the published velocity
+   is the raw velocity, bit for bit (tested); with `validateVelocity` off it always is.
 
 **Spike rejection (independent per channel, works with filtering on or off).** The raw sample is compared with the motion-model
 prediction made from the last accepted sample of *that channel* and its velocity (innovation). A sample whose innovation exceeds the
@@ -74,7 +84,9 @@ samples never reach the output or the filter. If the signal stays consistently i
   a new outlier.
 * **Velocity validation** (`validateVelocity`): SteamVR extrapolates each published pose with the published velocity. If the reported
   velocity disagrees with the velocity implied by the accepted poses over ~30 ms by more than `1 m/s + 50 %` (angular: `3 rad/s + 50 %`)
-  the pose-implied velocity is used. This also protects the prediction used for spike detection when a device reports poor velocities.
+  the pose-implied velocity is used. **It only ever replaces the velocity; it never changes the position or rotation** (tested in V1: position
+  and rotation stay raw while individual glitching velocity samples are replaced). It also protects the prediction used for spike detection
+  when a device reports poor velocities. Turn it off to always publish the device's velocity unchanged.
 
 **Common-mode (tracking-space) events.** The headset's jump is turned into a rigid transform. A controller whose sample matches that
 transform better than its own trajectory (even if its own deviation is below its own threshold, because rotating the space moves each
@@ -137,7 +149,8 @@ Global: `enable` (false), `preset` (`dreamair`; informational), `intensity` (1; 
 
 Per device (`hmd`, `leftController`, `rightController`): `enable`, `filterPosition`, `filterRotation`, `positionMinCutoffHz`, `positionBeta`,
 `rotationMinCutoffHz`, `rotationBeta`, `derivativeCutoffHz`, `outlierStrength` (position), `rotationOutlierStrength` (−1 = same as position),
-`outlierPersistMs`, `maxPredictionMs` (controllers only), `reacquireBlendMs` (controllers only), `filterVelocity`, `validateVelocity`.
+`outlierPersistMs`, `maxPredictionMs` (controllers only), `reacquireBlendMs` (controllers only), `filterVelocity` (smooth the published velocity; only
+while that channel is being smoothed), `validateVelocity` (replace a grossly inconsistent velocity; see section 3, never touches position or rotation).
 
 | | headset (default) | controllers (default = "Medium") |
 |---|---|---|
@@ -157,7 +170,7 @@ strength 0.9/0.8, 150 ms blend). Measured on the synthetic data (0.5 mm / 0.15°
 | Responsive | 6.9× / 6.7× | 1.5 / 5.0 ms | 0.02 cm |
 | Dream Air | 8.4× / 8.1× | 2.0 / 6.0 ms | 0.02 cm |
 | Steady | 11.4× / 11.2× | 3.5 / 10.0 ms | 0.01 cm |
-| headset (all) | 1× (none, by design) | 0 ms (bit-identical) | 0.14 cm |
+| headset (all) | 1× (none, by design) | 0 ms (accepted position identical to raw) | 0.14 cm |
 
 These numbers describe the filter on simulated sensors. Real PVR noise and motion differ; the profiles are a starting point, not a
 tuning for your headset.
@@ -169,13 +182,42 @@ defaults apply automatically (headset: no smoothing + spike rejection; controlle
 
 ## 5b. The Smoothing tab
 
-Default view: *Enable tracking stabilization*, *Profile*, **Headset** (*Reject headset tracking spikes* + *Spike rejection sensitivity*
-Low / Normal / High, with the resulting centimetres shown) and **Controllers** (*Controller steadiness* Off / Light / Medium / Strong +
-*Reject controller tracking glitches*). No sliders, cutoffs or betas. **Advanced settings** is one panel, collapsed on every page load
-(never persisted), containing every parameter listed above for each device, the global settings, and the diagnostics settings. The profile
-and level shown in the basic view are derived from the actual values, so editing any advanced value turns the profile into "Custom".
-Logic is in `smoothing-profiles.ts` and unit-tested (`npm run test:smoothing`), including a check that the GUI profiles equal the driver
-defaults parsed from `Config.h` and that every driver parameter remains reachable in Advanced.
+Default view: *Enable tracking stabilization*, *Profile*, **Headset** (*Reject headset tracking spikes* + *Spike rejection sensitivity* Low / Normal /
+High, with the resulting centimetres shown) and **Controllers**. No sliders, cutoffs or betas. **Advanced settings** is one panel, collapsed on
+every page load (never persisted), containing every parameter listed above for each device, the global settings, and the diagnostics
+settings. The profile shown in the basic view is derived from the actual values, so editing any advanced value turns it into "Custom".
+
+**The two controller controls are independent.** *Controller steadiness* (Off / Light / Medium / Strong) writes only the continuous-filter
+parameters (`filterPosition`, `filterRotation`, the two cutoffs, the two betas). *Reject controller tracking glitches* (On / Off) writes only
+the spike-rejection strengths. The device-level `enable` flag is derived from the two and is not a third control:
+
+| steadiness | glitch rejection | stored configuration | tracking |
+|---|---|---|---|
+| Off | Off | `enable = false` | completely original, unfiltered |
+| Off | On | `enable = true`, `filterPosition = filterRotation = false`, strengths > 0 | only spike rejection |
+| Light / Medium / Strong | Off | `enable = true`, level's filter parameters, both strengths 0 | continuous filtering only |
+| Light / Medium / Strong | On | `enable = true`, level's filter parameters, strengths > 0 | both |
+
+Changing one control never changes the other, and never touches prediction, blend, confirmation time or the velocity settings. Specifics:
+
+* **Custom is preserved.** Toggling glitch rejection never touches the filter parameters, so a Custom steadiness stays Custom (it is never
+  replaced by Medium). Choosing *Off* only switches the two filters off and keeps the cutoffs; choosing a level overwrites the six filter
+  parameters, because that is what the user asked for.
+* **A disabled device displays Off / Off.** If `enable` is false the stored filter flags and strengths are stale. Enabling the device for one
+  aspect explicitly keeps the other aspect off (enabling glitch rejection sets both filter flags false; choosing a level sets the strengths to
+  0), so nothing lights up that the GUI did not show as on.
+* **Remembered strengths.** Switching glitch rejection off stores 0 and remembers the previous strengths for this session; switching it on again
+  restores them, else it uses the driver defaults.
+* **Left and right.** Basic edits are applied as an *operation* to each target controller: to both if they are linked, otherwise only to the one
+  edited. They are never applied as a copy of left onto right, so each controller keeps its own custom values (a linked pair that currently
+  shows different basic states is displayed as two rows with an explanation). Advanced edits of a linked pair set that one value on both. Turning
+  *Link* on is the one explicit action that copies the left controller's settings to the right one.
+* **The view shows effective state.** A controller with tracking-loss prediction on shows a notice in the basic view.
+* **Compatibility.** Missing keys are interpreted like the driver does (`enable` missing = on, `rotationOutlierStrength` missing or negative =
+  same as position, `validateVelocity` missing = on); a missing `diagnostics` block falls back to its defaults.
+
+The logic is in `smoothing-profiles.ts` (plain TypeScript) and the real `SmoothingComponent` class is tested by driving the same methods the
+template binds (see section 8).
 
 ## 5c. Diagnostics (`src/Tracking/PoseDiagnostics.{h,cpp}`)
 
@@ -224,16 +266,25 @@ Do not build from the Visual Studio UI with the default post-build step: it copi
 
 **Simulated verification (synthetic pose sequences; this proves the logic, not the hardware):**
 
-* `Tests/PoseStabilizerTests.cpp`: **277 checks pass** (g++ C++17, also with AddressSanitizer + UndefinedBehaviorSanitizer, ThreadSanitizer for
+* `Tests/PoseStabilizerTests.cpp`: **294 checks pass** (g++ C++17, also with AddressSanitizer + UndefinedBehaviorSanitizer, ThreadSanitizer for
   the diagnostics writer thread, and `-Wall -Wextra -Wshadow -Wconversion`). Covers: headset spike rejection (10 cm for 2/12/30/80 ms still and
   moving, persistent relocation, genuine fast head motion with clean/noisy/stair-stepped sensors, bit-exact passthrough with filters off,
   independent position/rotation, filters-on-vs-off, velocity glitches, zero reported velocity), the root-cause regression (strength 0.4 passes a
   10 cm jump), controller jitter at rest and while aiming, hold continuity, velocity validation and consistency, 6 m/s whips with zero velocity,
   timestamp anomalies, short tracking losses and reacquisition per channel, sudden jumps, sustained relocations, transient vs persistent
-  common-mode changes, zero intensity, and the diagnostics module (trigger classification, capture window, cooldown/cap, async writer).
+  common-mode changes, the four GUI combinations at the stabilizer level (G1), raw position/rotation passthrough versus velocity override
+  (V1), zero intensity, and the diagnostics module (trigger classification, capture window, cooldown/cap, async writer).
   Regression R1 fails when the shared clock or the growing threshold is re-introduced (verified by mutation).
 * `Tests/DriverScripts.Tests.ps1`: 40 checks for the install/rollback scripts (PowerShell 7 on Linux, fault-injecting `robocopy` stand-in).
-* `CustomHeadsetGUI/tests/smoothing-profiles.test.mjs`: 10 checks (`npm run test:smoothing`).
+* GUI (`npm run test:smoothing`, which also type-checks the app): `tests/smoothing-profiles.test.mjs` (12 tests: threshold formulas, GUI profiles equal
+  the driver defaults parsed from `Config.h`, level and device-state detection, collapsed Advanced panel, no low-level controls in the basic
+  view, every driver parameter reachable) and `tests/smoothing-component.test.mjs` (21 tests on the **real `SmoothingComponent` class**, bundled for
+  Node with esbuild; only Angular Material, the Tauri plugins, the two services and three small UI widgets are stubbed). It checks every
+  combination of the two controller controls (all initial states including Custom, partial filtering and a disabled device with stale values;
+  every steadiness choice and glitch rejection on and off; linked and unlinked; left and right), the four rows of the behaviour table, custom
+  preservation, remembered strengths, linked-but-different controllers, advanced edits on linked controllers, and older configurations with
+  missing keys. Six deliberately re-introduced bugs (including the two reported ones) each make several of these tests fail.
+  Not covered: rendering in a browser (there is no browser in the authoring environment); the template itself is only checked structurally.
 * The Angular GUI builds in development and production configurations with the new strings translated (en, ja, zh-Hant). The production build
   prints a style-budget warning for the Smoothing page (97 bytes over 2 kB; three existing pages exceed it too).
 * The native sources were syntax-checked with g++ (`-Wall -Wextra -pedantic`) against the real OpenVR and nlohmann/json headers and the

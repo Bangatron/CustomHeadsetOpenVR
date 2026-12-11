@@ -1339,9 +1339,6 @@
       <trans-unit id="6400432418876813878" datatype="html">
         <source>Position speed response (beta)</source>
       </trans-unit>
-      <trans-unit id="6537970943285444926" datatype="html">
-        <source>Use the same settings for both controllers. Turn off to tune them separately.</source>
-      </trans-unit>
       <trans-unit id="7382646141419681716" datatype="html">
         <source>How quickly rotation smoothing relaxes when the device turns. Higher keeps fast turns responsive.</source>
       </trans-unit>
@@ -1414,9 +1411,6 @@
       <trans-unit id="4915431133669985304" datatype="html">
         <source>Profile</source>
       </trans-unit>
-      <trans-unit id="508136376993861854" datatype="html">
-        <source>Position spike rejection is off.</source>
-      </trans-unit>
       <trans-unit id="5127233329752703573" datatype="html">
         <source>How long it takes to glide back to the real position after tracking returns or a genuine relocation. Larger jumps are never glided, they are adopted in one step. The headset never glides.</source>
       </trans-unit>
@@ -1453,9 +1447,6 @@
       <trans-unit id="680733337076500608" datatype="html">
         <source>Enable tracking stabilization</source>
       </trans-unit>
-      <trans-unit id="7044882285547938272" datatype="html">
-        <source>SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead.</source>
-      </trans-unit>
       <trans-unit id="7084004103423730844" datatype="html">
         <source>Continuous low-pass filtering of the rotation. Off = the rotation is passed through unmodified (spike rejection still works). The headset has this off by default.</source>
       </trans-unit>
@@ -1470,9 +1461,6 @@
       </trans-unit>
       <trans-unit id="7768933659504857065" datatype="html">
         <source>Normal (recommended)</source>
-      </trans-unit>
-      <trans-unit id="7799700690389100389" datatype="html">
-        <source>Ignores brief controller jumps that are too fast to be real movement (the sudden zipping of a controller). Works together with the steadiness setting.</source>
       </trans-unit>
       <trans-unit id="7802501786347263476" datatype="html">
         <source>SteamVR predicts forward using the velocity the driver reports. Smoothing it too prevents the jitter from coming back at the compositor stage. Only applies while the position or rotation is being smoothed.</source>
@@ -1507,14 +1495,35 @@
       <trans-unit id="8771539548681477401" datatype="html">
         <source>A jump must stay in its new place at least this long before it is accepted as a real move. Longer rejects longer glitches but delays genuine relocations. Rejected spikes are logged with their duration in the diagnostics.</source>
       </trans-unit>
-      <trans-unit id="9096024263961630370" datatype="html">
-        <source>How strongly small controller shake is smoothed. Light keeps the controllers as responsive as possible, Strong gives the steadiest aim but adds a little delay. Smoothing relaxes automatically while you move quickly.</source>
-      </trans-unit>
       <trans-unit id="933885948506119215" datatype="html">
         <source>Dream Air: the recommended starting point. Headset spike rejection plus balanced controller steadiness. Responsive: least controller smoothing. Steady: strongest controller smoothing, a little more delay. Changing any detail below switches to Custom.</source>
       </trans-unit>
       <trans-unit id="966407422398355655" datatype="html">
         <source>Same for rotation: a jump larger than 40° × 0.1^strength (0.7 = 8°) is held back until it proves to be real. −1 uses the position setting, 0 turns it off.</source>
+      </trans-unit>
+      <trans-unit id="3638669047235227007" datatype="html">
+        <source>Use the same settings for both controllers. Turning this on copies the left controller&apos;s settings to the right controller. Turn it off to tune them separately.</source>
+      </trans-unit>
+      <trans-unit id="4453885946009386993" datatype="html">
+        <source>How strongly small controller shake is smoothed. Off = no smoothing at all. Light keeps the controllers as responsive as possible, Strong gives the steadiest aim but adds a little delay. Smoothing relaxes automatically while you move quickly. Independent of glitch rejection.</source>
+      </trans-unit>
+      <trans-unit id="5813600913901530069" datatype="html">
+        <source>The two controllers currently differ, so they are shown separately. A change made here is applied to both, each keeping its own other settings.</source>
+      </trans-unit>
+      <trans-unit id="6095303019619283577" datatype="html">
+        <source>Rotation jumps above about <x id="deg" equiv-text="deg"/>° are not accepted immediately. Position spike rejection is off.</source>
+      </trans-unit>
+      <trans-unit id="688197966213836903" datatype="html">
+        <source>Tracking-loss prediction is on for this controller (set in Advanced settings).</source>
+      </trans-unit>
+      <trans-unit id="7727266234132899216" datatype="html">
+        <source>Spike rejection is off.</source>
+      </trans-unit>
+      <trans-unit id="7767476868534211121" datatype="html">
+        <source>Ignores brief controller jumps that are too fast to be real movement (the sudden zipping of a controller). Works on its own: it does not turn smoothing on, and the steadiness setting does not turn it on or off.</source>
+      </trans-unit>
+      <trans-unit id="2616240799490754702" datatype="html">
+        <source>SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead. This only ever replaces the reported velocity; the position and rotation themselves are never changed by it.</source>
       </trans-unit>
     </body>
   </file>

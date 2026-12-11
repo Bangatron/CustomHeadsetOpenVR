@@ -62,14 +62,15 @@
   </div>
   }
 
-  <div class="section-title"><span i18n>Controllers</span></div>
+  @for(dev of controllerRows(); track dev){
+  <div class="section-title"><span>{{controllerTitle(dev)}}</span></div>
   <div class="field">
     <div class="title">
       <span i18n>Controller steadiness</span>
-      <app-field-tip i18n-info info="How strongly small controller shake is smoothed. Light keeps the controllers as responsive as possible, Strong gives the steadiest aim but adds a little delay. Smoothing relaxes automatically while you move quickly." />
+      <app-field-tip i18n-info info="How strongly small controller shake is smoothed. Off = no smoothing at all. Light keeps the controllers as responsive as possible, Strong gives the steadiest aim but adds a little delay. Smoothing relaxes automatically while you move quickly. Independent of glitch rejection." />
     </div>
     <div class="control">
-      <mat-select [ngModel]="controllerLevel" (ngModelChange)="setControllerLevel($event)">
+      <mat-select [ngModel]="controllerSteadiness(dev)" (ngModelChange)="setControllerSteadiness(dev, $event)">
         <mat-option value="off" i18n>Off</mat-option>
         <mat-option value="light" i18n>Light</mat-option>
         <mat-option value="medium" i18n>Medium (recommended)</mat-option>
@@ -81,13 +82,15 @@
   <div class="field">
     <div class="title">
       <span i18n>Reject controller tracking glitches</span>
-      <app-field-tip i18n-info info="Ignores brief controller jumps that are too fast to be real movement (the sudden zipping of a controller). Works together with the steadiness setting." />
+      <app-field-tip i18n-info info="Ignores brief controller jumps that are too fast to be real movement (the sudden zipping of a controller). Works on its own: it does not turn smoothing on, and the steadiness setting does not turn it on or off." />
     </div>
     <div class="control">
-      <mat-slide-toggle [ngModel]="controllerGlitchRejection" (ngModelChange)="setControllerGlitchRejection($event)"></mat-slide-toggle>
+      <mat-slide-toggle [ngModel]="controllerGlitchRejection(dev)" (ngModelChange)="setControllerGlitchRejection(dev, $event)"></mat-slide-toggle>
     </div>
-    @if(controllerGlitchRejection){ <div class="hint">{{thresholdHint('leftController')}}</div> }
+    @if(controllerGlitchRejection(dev)){ <div class="hint">{{thresholdHint(dev)}}</div> }
+    @if(controllerNotice(dev); as notice){ <div class="hint">{{notice}}</div> }
   </div>
+  }
 </div>
 
 <!-- ================= ADVANCED SETTINGS (collapsed on every page load) ================= -->
@@ -136,7 +139,7 @@
   <div class="field">
     <div class="title">
       <span i18n>Link left and right controller settings</span>
-      <app-field-tip i18n-info info="Use the same settings for both controllers. Turn off to tune them separately." />
+      <app-field-tip i18n-info info="Use the same settings for both controllers. Turning this on copies the left controller's settings to the right controller. Turn it off to tune them separately." />
       <app-reset-button [canReset]="!!defaults && ps.linkControllers !== defaults.linkControllers" (resetClick)="ps.linkControllers = defaults!.linkControllers; onLinkChange()"></app-reset-button>
     </div>
     <div class="control">
@@ -222,7 +225,7 @@
     <div class="field">
       <div class="title">
         <span i18n>Validate velocity against movement</span>
-        <app-field-tip i18n-info info="SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead." />
+        <app-field-tip i18n-info info="SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead. This only ever replaces the reported velocity; the position and rotation themselves are never changed by it." />
         <app-reset-button [canReset]="!isDefault(section.key,'validateVelocity')" (resetClick)="resetField(section.key,'validateVelocity')"></app-reset-button>
       </div>
       <div class="control">

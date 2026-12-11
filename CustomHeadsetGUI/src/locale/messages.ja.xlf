@@ -1734,10 +1734,6 @@
         <source>Link left and right controller settings</source>
         <target state="translated">左右コントローラーの設定を連動する</target>
       </trans-unit>
-      <trans-unit id="6537970943285444926" datatype="html">
-        <source>Use the same settings for both controllers. Turn off to tune them separately.</source>
-        <target state="translated">両方のコントローラーに同じ設定を使用します。個別に調整するにはオフにしてください。</target>
-      </trans-unit>
       <trans-unit id="3038570152291083324" datatype="html">
         <source>Smooth position</source>
         <target state="translated">位置を平滑化</target>
@@ -1902,10 +1898,6 @@
         <source>Controller steadiness</source>
         <target state="translated">コントローラーの安定度</target>
       </trans-unit>
-      <trans-unit id="9096024263961630370" datatype="html">
-        <source>How strongly small controller shake is smoothed. Light keeps the controllers as responsive as possible, Strong gives the steadiest aim but adds a little delay. Smoothing relaxes automatically while you move quickly.</source>
-        <target state="translated">コントローラーの小さな揺れをどれだけ平滑化するか。「弱」はできるだけ高い応答性を保ち、「強」は最も安定した照準が得られますが、わずかに遅延が増えます。素早く動かすと平滑化は自動的に緩みます。</target>
-      </trans-unit>
       <trans-unit id="628276971897584928" datatype="html">
         <source>Medium (recommended)</source>
         <target state="translated">中（推奨）</target>
@@ -1913,10 +1905,6 @@
       <trans-unit id="1087096354236766248" datatype="html">
         <source>Reject controller tracking glitches</source>
         <target state="translated">コントローラーのトラッキング不具合を除去</target>
-      </trans-unit>
-      <trans-unit id="7799700690389100389" datatype="html">
-        <source>Ignores brief controller jumps that are too fast to be real movement (the sudden zipping of a controller). Works together with the steadiness setting.</source>
-        <target state="translated">実際の動きとしては速すぎる、コントローラーの一瞬の飛び（コントローラーが突然ビュンと動く現象）を無視します。安定度の設定と連動して動作します。</target>
       </trans-unit>
       <trans-unit id="6662780688919416286" datatype="html">
         <source>If the headset and a controller both jump by the same amount at once, they are held together. If it was a brief glitch it is discarded for all of them; if it persists it is accepted by all of them at the same moment.</source>
@@ -1942,10 +1930,6 @@
         <source>Validate velocity against movement</source>
         <target state="translated">速度を実際の動きと照合する</target>
       </trans-unit>
-      <trans-unit id="7044882285547938272" datatype="html">
-        <source>SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead.</source>
-        <target state="translated">SteamVRはドライバーが報告する速度ですべてのポーズを外挿するため、誤った速度はデバイスが先に飛ぶ原因になります。報告された速度がポーズの実際の動きと大きく食い違う場合は、動きから求めた速度を代わりに使用します。</target>
-      </trans-unit>
       <trans-unit id="2091674896284904671" datatype="html">
         <source>Diagnostics</source>
         <target state="translated">診断</target>
@@ -1969,10 +1953,6 @@
       <trans-unit id="5715687442971678553" datatype="html">
         <source>Reset all stabilization settings to defaults</source>
         <target state="translated">安定化の設定をすべてデフォルトにリセット</target>
-      </trans-unit>
-      <trans-unit id="508136376993861854" datatype="html">
-        <source>Position spike rejection is off.</source>
-        <target state="translated">位置のスパイク除去はオフです。</target>
       </trans-unit>
       <trans-unit id="2436682207151582507" datatype="html">
         <source>Position jumps above about <x id="cm" equiv-text="cm"/> cm are not accepted immediately. Rotation spike rejection is off.</source>
@@ -2021,6 +2001,38 @@
       <trans-unit id="8771539548681477401" datatype="html">
         <source>A jump must stay in its new place at least this long before it is accepted as a real move. Longer rejects longer glitches but delays genuine relocations. Rejected spikes are logged with their duration in the diagnostics.</source>
         <target state="translated">飛びは、実際の移動として受け入れられるまでに、少なくともこの時間は新しい位置に留まる必要があります。長くすると長めの不具合も除去できますが、実際の再配置が遅れます。除去されたスパイクは継続時間とともに診断に記録されます。</target>
+      </trans-unit>
+      <trans-unit id="4453885946009386993" datatype="html">
+        <source>How strongly small controller shake is smoothed. Off = no smoothing at all. Light keeps the controllers as responsive as possible, Strong gives the steadiest aim but adds a little delay. Smoothing relaxes automatically while you move quickly. Independent of glitch rejection.</source>
+        <target state="translated">コントローラーの小さな揺れをどれだけ平滑化するか。オフ = 平滑化なし。「弱」はできるだけ高い応答性を保ち、「強」は最も安定した照準が得られますが、わずかに遅延が増えます。素早く動かすと平滑化は自動的に緩みます。不具合の除去とは独立しています。</target>
+      </trans-unit>
+      <trans-unit id="7767476868534211121" datatype="html">
+        <source>Ignores brief controller jumps that are too fast to be real movement (the sudden zipping of a controller). Works on its own: it does not turn smoothing on, and the steadiness setting does not turn it on or off.</source>
+        <target state="translated">実際の動きとしては速すぎる、コントローラーの一瞬の飛び（コントローラーが突然ビュンと動く現象）を無視します。単独で動作します。平滑化をオンにすることはなく、安定度の設定によってオン・オフが変わることもありません。</target>
+      </trans-unit>
+      <trans-unit id="3638669047235227007" datatype="html">
+        <source>Use the same settings for both controllers. Turning this on copies the left controller&apos;s settings to the right controller. Turn it off to tune them separately.</source>
+        <target state="translated">両方のコントローラーに同じ設定を使用します。オンにすると、左コントローラーの設定が右コントローラーにコピーされます。個別に調整するにはオフにしてください。</target>
+      </trans-unit>
+      <trans-unit id="688197966213836903" datatype="html">
+        <source>Tracking-loss prediction is on for this controller (set in Advanced settings).</source>
+        <target state="translated">このコントローラーではトラッキング喪失時の予測がオンです（詳細設定で設定）。</target>
+      </trans-unit>
+      <trans-unit id="5813600913901530069" datatype="html">
+        <source>The two controllers currently differ, so they are shown separately. A change made here is applied to both, each keeping its own other settings.</source>
+        <target state="translated">現在2つのコントローラーの設定が異なるため、別々に表示しています。ここでの変更は両方に適用されますが、それぞれの他の設定は保持されます。</target>
+      </trans-unit>
+      <trans-unit id="7727266234132899216" datatype="html">
+        <source>Spike rejection is off.</source>
+        <target state="translated">スパイク除去はオフです。</target>
+      </trans-unit>
+      <trans-unit id="6095303019619283577" datatype="html">
+        <source>Rotation jumps above about <x id="deg" equiv-text="deg"/>° are not accepted immediately. Position spike rejection is off.</source>
+        <target state="translated">約<x id="deg" equiv-text="deg"/>°を超える回転の飛びはすぐには受け入れられません。位置のスパイク除去はオフです。</target>
+      </trans-unit>
+      <trans-unit id="2616240799490754702" datatype="html">
+        <source>SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead. This only ever replaces the reported velocity; the position and rotation themselves are never changed by it.</source>
+        <target state="translated">SteamVRはドライバーが報告する速度ですべてのポーズを外挿するため、誤った速度はデバイスが先に飛ぶ原因になります。報告された速度がポーズの実際の動きと大きく食い違う場合は、動きから求めた速度を代わりに使用します。これは報告された速度だけを置き換え、位置と回転そのものは変更されません。</target>
       </trans-unit>
     </body>
   </file>
