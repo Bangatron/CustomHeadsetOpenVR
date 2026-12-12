@@ -1525,6 +1525,9 @@
       <trans-unit id="2616240799490754702" datatype="html">
         <source>SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead. This only ever replaces the reported velocity; the position and rotation themselves are never changed by it.</source>
       </trans-unit>
+      <trans-unit id="4242324920866016191" datatype="html">
+        <source>Master switch of this device. When off, nothing is processed for it: no smoothing, no spike rejection, no tracking-loss prediction and no velocity validation, even though the other values below are kept. They take effect again when this is turned on.</source>
+      </trans-unit>
     </body>
   </file>
 </xliff>

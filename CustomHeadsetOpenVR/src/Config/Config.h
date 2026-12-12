@@ -56,7 +56,8 @@ struct StationaryDimmingConfig{
 // See Docs/PoseSmoothing.md and Tracking/PoseStabilizer.h for the meaning of the parameters.
 // The defaults of this struct are the headset defaults: no continuous smoothing, only rejection of transient tracking spikes.
 struct PoseSmoothingDeviceConfig{
-	// if this device is processed when the global poseSmoothing.enable is on
+	// Device-level master switch (applies when the global poseSmoothing.enable is on). When false NOTHING is processed for this device: no
+	// filtering, no spike rejection, no tracking-loss prediction, no velocity validation. All other values of this device are kept but have no effect.
 	bool enable = true;
 	// smooth the position (continuous low-pass). Off = position is passed through unmodified, outlier rejection still works.
 	bool filterPosition = false;

@@ -147,7 +147,8 @@ Global: `enable` (false), `preset` (`dreamair`; informational), `intensity` (1; 
 0.05), `mode` (`adaptive`/`fixed`), `commonModeDetection` (true), `linkControllers` (true, GUI only), `diagnostics`
 {`enable` true, `maxEvents` 40, `preMs` 400, `postMs` 300}.
 
-Per device (`hmd`, `leftController`, `rightController`): `enable`, `filterPosition`, `filterRotation`, `positionMinCutoffHz`, `positionBeta`,
+Per device (`hmd`, `leftController`, `rightController`): `enable` (**the device-level master switch: when false NOTHING is processed for that device,
+see below**), `filterPosition`, `filterRotation`, `positionMinCutoffHz`, `positionBeta`,
 `rotationMinCutoffHz`, `rotationBeta`, `derivativeCutoffHz`, `outlierStrength` (position), `rotationOutlierStrength` (−1 = same as position),
 `outlierPersistMs`, `maxPredictionMs` (controllers only), `reacquireBlendMs` (controllers only), `filterVelocity` (smooth the published velocity; only
 while that channel is being smoothed), `validateVelocity` (replace a grossly inconsistent velocity; see section 3, never touches position or rotation).
@@ -198,6 +199,14 @@ the spike-rejection strengths. The device-level `enable` flag is derived from th
 | Light / Medium / Strong | Off | `enable = true`, level's filter parameters, both strengths 0 | continuous filtering only |
 | Light / Medium / Strong | On | `enable = true`, level's filter parameters, strengths > 0 | both |
 
+**What `enable = false` (Off + Off) means for the advanced settings.** It disables *all* processing for that controller: continuous filtering, spike
+rejection, tracking-loss prediction, velocity validation and the reacquisition blend are all inactive, and the published pose is exactly what the
+unmodified driver would publish. The other advanced values are **retained in the file but have no effect** while the device is disabled, so the
+Advanced panel can show, for example, a tracking-loss prediction of 40 ms or `validateVelocity` on for a disabled controller; those values only
+take effect again once the device is enabled (by choosing a steadiness level or switching glitch rejection on). This is tested natively with every
+feature configured and the device disabled (test G2: output identical to input, no prediction, no velocity override). The same applies to
+the headset's *Reject headset tracking spikes* switch (`hmd.enable`). The Advanced panel's *Process this device* tooltip says so.
+
 Changing one control never changes the other, and never touches prediction, blend, confirmation time or the velocity settings. Specifics:
 
 * **Custom is preserved.** Toggling glitch rejection never touches the filter parameters, so a Custom steadiness stays Custom (it is never
@@ -206,8 +215,10 @@ Changing one control never changes the other, and never touches prediction, blen
 * **A disabled device displays Off / Off.** If `enable` is false the stored filter flags and strengths are stale. Enabling the device for one
   aspect explicitly keeps the other aspect off (enabling glitch rejection sets both filter flags false; choosing a level sets the strengths to
   0), so nothing lights up that the GUI did not show as on.
-* **Remembered strengths.** Switching glitch rejection off stores 0 and remembers the previous strengths for this session; switching it on again
-  restores them, else it uses the driver defaults.
+* **Remembered strengths.** Switching glitch rejection off stores 0 for both strengths and remembers the previous ones for this session;
+  switching it on again restores them **exactly**: position-only (e.g. 0.9 / 0), rotation-only (e.g. 0 / 0.55: position rejection stays off) and the
+  "rotation same as position" value (−1) are all restored as they were. A remembered set counts only if it describes rejection that was on (position
+  above 0, or rotation above 0, where −1 means "same as position"); otherwise the driver defaults are used.
 * **Left and right.** Basic edits are applied as an *operation* to each target controller: to both if they are linked, otherwise only to the one
   edited. They are never applied as a copy of left onto right, so each controller keeps its own custom values (a linked pair that currently
   shows different basic states is displayed as two rows with an explanation). Advanced edits of a linked pair set that one value on both. Turning
@@ -266,23 +277,24 @@ Do not build from the Visual Studio UI with the default post-build step: it copi
 
 **Simulated verification (synthetic pose sequences; this proves the logic, not the hardware):**
 
-* `Tests/PoseStabilizerTests.cpp`: **294 checks pass** (g++ C++17, also with AddressSanitizer + UndefinedBehaviorSanitizer, ThreadSanitizer for
+* `Tests/PoseStabilizerTests.cpp`: **295 checks pass** (g++ C++17, also with AddressSanitizer + UndefinedBehaviorSanitizer, ThreadSanitizer for
   the diagnostics writer thread, and `-Wall -Wextra -Wshadow -Wconversion`). Covers: headset spike rejection (10 cm for 2/12/30/80 ms still and
   moving, persistent relocation, genuine fast head motion with clean/noisy/stair-stepped sensors, bit-exact passthrough with filters off,
   independent position/rotation, filters-on-vs-off, velocity glitches, zero reported velocity), the root-cause regression (strength 0.4 passes a
   10 cm jump), controller jitter at rest and while aiming, hold continuity, velocity validation and consistency, 6 m/s whips with zero velocity,
   timestamp anomalies, short tracking losses and reacquisition per channel, sudden jumps, sustained relocations, transient vs persistent
   common-mode changes, the four GUI combinations at the stabilizer level (G1), raw position/rotation passthrough versus velocity override
-  (V1), zero intensity, and the diagnostics module (trigger classification, capture window, cooldown/cap, async writer).
+  (V1), a disabled device ignoring every other setting (G2), zero intensity, and the diagnostics module (trigger classification, capture window, cooldown/cap, async writer).
   Regression R1 fails when the shared clock or the growing threshold is re-introduced (verified by mutation).
 * `Tests/DriverScripts.Tests.ps1`: 40 checks for the install/rollback scripts (PowerShell 7 on Linux, fault-injecting `robocopy` stand-in).
-* GUI (`npm run test:smoothing`, which also type-checks the app): `tests/smoothing-profiles.test.mjs` (12 tests: threshold formulas, GUI profiles equal
+* GUI (`npm run test:smoothing`, which also type-checks the app): `tests/smoothing-profiles.test.mjs` (13 tests: threshold formulas, GUI profiles equal
   the driver defaults parsed from `Config.h`, level and device-state detection, collapsed Advanced panel, no low-level controls in the basic
-  view, every driver parameter reachable) and `tests/smoothing-component.test.mjs` (21 tests on the **real `SmoothingComponent` class**, bundled for
+  view, every driver parameter reachable) and `tests/smoothing-component.test.mjs` (27 tests on the **real `SmoothingComponent` class**, bundled for
   Node with esbuild; only Angular Material, the Tauri plugins, the two services and three small UI widgets are stubbed). It checks every
   combination of the two controller controls (all initial states including Custom, partial filtering and a disabled device with stale values;
   every steadiness choice and glitch rejection on and off; linked and unlinked; left and right), the four rows of the behaviour table, custom
-  preservation, remembered strengths, linked-but-different controllers, advanced edits on linked controllers, and older configurations with
+  preservation, remembered strengths (position-only, rotation-only, the −1 sentinel, through the disabled-device path and for linked controllers with
+  different values), linked-but-different controllers, advanced edits on linked controllers, and older configurations with
   missing keys. Six deliberately re-introduced bugs (including the two reported ones) each make several of these tests fail.
   Not covered: rendering in a browser (there is no browser in the authoring environment); the template itself is only checked structurally.
 * The Angular GUI builds in development and production configurations with the new strings translated (en, ja, zh-Hant). The production build

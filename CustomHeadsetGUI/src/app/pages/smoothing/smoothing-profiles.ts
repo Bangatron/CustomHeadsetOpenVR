@@ -171,10 +171,27 @@ function zeroStrengths(cfg: PoseSmoothingDeviceConfig): void {
   cfg.rotationOutlierStrength = 0;
 }
 
+/**
+ * A remembered set of strengths is usable if it describes rejection that was ON: position OR rotation. A rotation-only configuration
+ * (position strength 0, rotation above 0) is just as valid as a position-only one. A negative or missing rotation value is the "same as
+ * position" sentinel, so it only counts as rotation rejection when the position strength is above 0.
+ */
+function memoryHasRejection(memory?: GlitchMemory): memory is GlitchMemory {
+  if (!memory) { return false; }
+  const pos = memory.outlierStrength ?? 0;
+  const rot = memory.rotationOutlierStrength ?? -1;
+  return pos > 0 || (rot >= 0 ? rot : pos) > 0;
+}
+
 function restoreStrengths(cfg: PoseSmoothingDeviceConfig, fallback: GlitchStrengths, memory?: GlitchMemory): void {
-  const useMemory = memory !== undefined && (memory.outlierStrength ?? 0) > 0;
-  cfg.outlierStrength = useMemory ? memory!.outlierStrength! : fallback.outlierStrength;
-  cfg.rotationOutlierStrength = useMemory ? (memory!.rotationOutlierStrength ?? -1) : fallback.rotationOutlierStrength;
+  if (memoryHasRejection(memory)) {
+    // restore exactly what was remembered, including a position strength of 0 and the -1 sentinel
+    cfg.outlierStrength = memory.outlierStrength ?? 0;
+    cfg.rotationOutlierStrength = memory.rotationOutlierStrength ?? -1;
+    return;
+  }
+  cfg.outlierStrength = fallback.outlierStrength;
+  cfg.rotationOutlierStrength = fallback.rotationOutlierStrength;
 }
 
 /**

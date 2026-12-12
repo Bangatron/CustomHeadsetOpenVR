@@ -152,6 +152,7 @@
     <div class="field">
       <div class="title">
         <span i18n>Process this device</span>
+        <app-field-tip i18n-info info="Master switch of this device. When off, nothing is processed for it: no smoothing, no spike rejection, no tracking-loss prediction and no velocity validation, even though the other values below are kept. They take effect again when this is turned on." />
         <app-reset-button [canReset]="!isDefault(section.key,'enable')" (resetClick)="resetField(section.key,'enable')"></app-reset-button>
       </div>
       <div class="control">

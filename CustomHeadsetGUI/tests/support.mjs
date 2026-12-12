@@ -1,7 +1,7 @@
 // Shared helpers for the GUI tests: the driver defaults parsed from Config.h, and a factory for the real component with fake services.
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const root = path.resolve(here, '..');
@@ -34,7 +34,7 @@ export const clone = o => JSON.parse(JSON.stringify(o));
 export async function loadComponentFactory() {
   await import('@angular/localize/init');
   const { Injector, runInInjectionContext } = await import('@angular/core');
-  const bundle = await import(path.join(here, '.build', 'component.mjs'));
+  const bundle = await import(pathToFileURL(path.join(here, '.build', 'component.mjs')).href);
   return function makeComponent(ps, defaults = defaultConfig()) {
     const saved = [];
     const settings = { poseSmoothing: ps };

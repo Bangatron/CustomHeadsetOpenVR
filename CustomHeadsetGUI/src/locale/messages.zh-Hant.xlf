@@ -2034,6 +2034,10 @@
         <source>SteamVR extrapolates every pose with the velocity the driver reports, so a wrong velocity makes the device jump ahead. When the reported velocity grossly disagrees with how the pose actually moved, the movement-derived velocity is used instead. This only ever replaces the reported velocity; the position and rotation themselves are never changed by it.</source>
         <target state="translated">SteamVR 會以驅動程式回報的速度外插每一個姿勢，因此錯誤的速度會讓裝置向前跳。當回報的速度與姿勢實際移動嚴重不符時，改用由移動推算出的速度。這只會取代回報的速度，位置與旋轉本身不會因此被更改。</target>
       </trans-unit>
+      <trans-unit id="4242324920866016191" datatype="html">
+        <source>Master switch of this device. When off, nothing is processed for it: no smoothing, no spike rejection, no tracking-loss prediction and no velocity validation, even though the other values below are kept. They take effect again when this is turned on.</source>
+        <target state="translated">此裝置的主開關。關閉時不會對此裝置進行任何處理（無平滑化、突波剔除、追蹤遺失預測與速度驗證），下方其他數值雖會保留，但在重新開啟之前不會生效。</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

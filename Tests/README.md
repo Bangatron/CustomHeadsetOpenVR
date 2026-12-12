@@ -3,7 +3,7 @@
 Everything here is **simulation**. It proves the logic of the stabilizer, the diagnostics and the GUI profile code against synthetic pose
 sequences. It does not prove anything about the Dream Air hardware.
 
-## Stabilizer + diagnostics (`PoseStabilizerTests.cpp`, 294 checks)
+## Stabilizer + diagnostics (`PoseStabilizerTests.cpp`, 295 checks)
 
 `PoseStabilizer` and `PoseDiagnostics` have no OpenVR/PVR/DirectX dependency, so the tests build with any C++17 compiler.
 The diagnostics writer thread needs a thread library.
@@ -33,7 +33,7 @@ The real `robocopy` on Windows is not exercised.
 pwsh -NoProfile -File Tests/DriverScripts.Tests.ps1
 ```
 
-## GUI (`CustomHeadsetGUI/tests`, 33 tests)
+## GUI (`CustomHeadsetGUI/tests`, 40 tests)
 
 ```
 cd CustomHeadsetGUI && npm run test:smoothing

@@ -160,3 +160,20 @@ test('every field of the driver config is known to the GUI type (no silent drift
   const body = defs.slice(defs.indexOf('export type PoseSmoothingDeviceConfig'), defs.indexOf('export type PoseSmoothingPreset'));
   for (const k of cppKeys) assert.ok(new RegExp(`\\b${k}:`).test(body), `driver setting ${k} missing in the GUI type`);
 });
+
+test('remembered strengths: valid when EITHER position or (effective) rotation rejection was on', () => {
+  const restore = mem => {
+    const c = defaultConfig().leftController;
+    Object.assign(c, { enable: true, outlierStrength: 0, rotationOutlierStrength: 0 });
+    P.setControllerGlitchRejection(c, true, { outlierStrength: 0.8, rotationOutlierStrength: 0.7 }, mem);
+    return [c.outlierStrength, c.rotationOutlierStrength];
+  };
+  assert.deepEqual(restore({ outlierStrength: 0, rotationOutlierStrength: 0.55 }), [0, 0.55], 'rotation only');
+  assert.deepEqual(restore({ outlierStrength: 0.9, rotationOutlierStrength: 0 }), [0.9, 0], 'position only');
+  assert.deepEqual(restore({ outlierStrength: 0.9, rotationOutlierStrength: -1 }), [0.9, -1], 'sentinel kept');
+  assert.deepEqual(restore({ outlierStrength: 0.7 }), [0.7, -1], 'older memory without a rotation value');
+  assert.deepEqual(restore({ outlierStrength: 0, rotationOutlierStrength: -1 }), [0.8, 0.7], 'sentinel with position 0 was not rejection: defaults');
+  assert.deepEqual(restore({ outlierStrength: 0, rotationOutlierStrength: 0 }), [0.8, 0.7], 'all zero: defaults');
+  assert.deepEqual(restore({}), [0.8, 0.7], 'empty memory: defaults');
+  assert.deepEqual(restore(undefined), [0.8, 0.7], 'no memory: defaults');
+});

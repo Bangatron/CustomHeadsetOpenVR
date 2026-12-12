@@ -52,10 +52,16 @@ const common = { bundle: true, format: 'esm', platform: 'node', target: 'es2022'
 await build({ ...common, entryPoints: [path.join(root, 'src/app/pages/smoothing/smoothing-profiles.ts')], outfile: path.join(out, 'profiles.mjs') });
 
 const entry = path.join(out, 'component-entry.ts');
+
+const relativeImport = target =>
+  path.relative(path.dirname(entry), target).replace(/\\/g, '/');
+
 fs.writeFileSync(entry, `
 export { SmoothingComponent } from '${path.join(root, 'src/app/pages/smoothing/smoothing.component').replace(/\\/g, '/')}';
-import { DriverSettingService } from '${path.join(root, 'src/app/services/driver-setting.service').replace(/\\/g, '/')}';
-import { DriverInfoService } from '${path.join(root, 'src/app/services/driver-info.service').replace(/\\/g, '/')}';
+
+import { DriverSettingService } from '${relativeImport(path.join(root, 'src/app/services/driver-setting.service'))}';
+import { DriverInfoService } from '${relativeImport(path.join(root, 'src/app/services/driver-info.service'))}';
+
 export { DriverSettingService, DriverInfoService };
 `);
 await build({ ...common, entryPoints: [entry], outfile: path.join(out, 'component.mjs'), plugins: [stubPlugin], external: ['@angular/core', '@angular/localize/init'] });

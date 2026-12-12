@@ -299,3 +299,97 @@ test('the headset basic controls are not affected by controller edits', () => {
   assert.deepEqual(ps.hmd, hmd);
   assert.equal(comp.headsetSensitivity, 'normal');
 });
+
+// ---- remembered glitch-rejection strengths: position-only, rotation-only and the -1 sentinel are all restored exactly
+const off = (comp, dev) => comp.setControllerGlitchRejection(dev, false);
+const on = (comp, dev) => comp.setControllerGlitchRejection(dev, true);
+
+test('regression: rotation-only rejection (position 0, rotation 0.55) comes back exactly after off -> on', () => {
+  for (const linked of [false, true]) {
+    const ps = defaultConfig(); ps.linkControllers = linked;
+    ps[L].outlierStrength = 0; ps[L].rotationOutlierStrength = 0.55;   // 1. configure
+    ps[R].outlierStrength = 0; ps[R].rotationOutlierStrength = 0.55;
+    const { comp } = make(ps);
+    assert.equal(comp.controllerGlitchRejection(L), true, 'rotation-only rejection is rejection');
+    const filters = pick(ps[L], FILTER_KEYS);
+    for (let cycle = 1; cycle <= 3; cycle++) {
+      off(comp, L);                                                    // 2. turn OFF
+      assert.equal(comp.controllerGlitchRejection(L), false);
+      assert.equal(ps[L].outlierStrength, 0); assert.equal(ps[L].rotationOutlierStrength, 0);
+      on(comp, L);                                                     // 3. turn ON again
+      assert.equal(comp.controllerGlitchRejection(L), true, `cycle ${cycle}`);
+      assert.equal(ps[L].outlierStrength, 0, `cycle ${cycle}: position rejection must stay OFF`);            // 4. verify
+      assert.equal(ps[L].rotationOutlierStrength, 0.55, `cycle ${cycle}: rotation rejection must return to exactly 0.55`);
+      assert.deepEqual(pick(ps[L], FILTER_KEYS), filters, 'steadiness untouched');
+    }
+    assert.match(comp.thresholdHint(L), /Position spike rejection is off/);
+    assert.match(comp.thresholdHint(L), /Rotation jumps above about 11°/, 'the hint states the rotation threshold only');
+    if (linked) { assert.equal(ps[R].outlierStrength, 0); assert.equal(ps[R].rotationOutlierStrength, 0.55, 'the linked controller is restored the same way'); }
+  }
+});
+
+test('regression: rotation-only rejection with steadiness Off (device enabled only for rejection)', () => {
+  const ps = defaultConfig(); ps.linkControllers = false;
+  Object.assign(ps[L], { filterPosition: false, filterRotation: false, enable: true, outlierStrength: 0, rotationOutlierStrength: 0.55 });
+  const { comp } = make(ps);
+  assert.deepEqual(shown(comp, L), { s: 'off', g: true });
+  off(comp, L);
+  assert.equal(ps[L].enable, false, 'Off + Off disables the device');
+  on(comp, L);
+  assert.equal(ps[L].enable, true); assert.equal(ps[L].filterPosition, false); assert.equal(ps[L].filterRotation, false);
+  assert.equal(ps[L].outlierStrength, 0); assert.equal(ps[L].rotationOutlierStrength, 0.55);
+});
+
+test('reverse: position-only rejection (position 0.9, rotation explicitly 0) comes back exactly, rotation stays OFF', () => {
+  const ps = defaultConfig(); ps.linkControllers = false;
+  ps[L].outlierStrength = 0.9; ps[L].rotationOutlierStrength = 0;
+  const { comp } = make(ps);
+  assert.equal(comp.controllerGlitchRejection(L), true);
+  for (let cycle = 1; cycle <= 3; cycle++) {
+    off(comp, L); on(comp, L);
+    assert.equal(ps[L].outlierStrength, 0.9, `cycle ${cycle}`);
+    assert.equal(ps[L].rotationOutlierStrength, 0, `cycle ${cycle}: rotation rejection must remain explicitly OFF (not the default 0.7, not "same as position")`);
+  }
+  assert.match(comp.thresholdHint(L), /Rotation spike rejection is off/);
+});
+
+test('the -1 sentinel ("rotation same as position") is restored as -1', () => {
+  const ps = defaultConfig(); ps.linkControllers = false;
+  ps[L].outlierStrength = 0.9; ps[L].rotationOutlierStrength = -1;
+  const { comp } = make(ps);
+  assert.equal(comp.controllerGlitchRejection(L), true);
+  off(comp, L);
+  assert.equal(ps[L].outlierStrength, 0); assert.equal(ps[L].rotationOutlierStrength, 0);
+  on(comp, L);
+  assert.equal(ps[L].outlierStrength, 0.9); assert.equal(ps[L].rotationOutlierStrength, -1, 'the sentinel itself is restored');
+  assert.match(comp.thresholdHint(L), /3\.8 cm and rotation jumps above about 5°/, 'and still means rotation follows position');
+  // a sentinel with position 0 means rejection was never on: nothing to remember, the driver defaults are used
+  const ps2 = defaultConfig(); ps2.linkControllers = false;
+  ps2[L].outlierStrength = 0; ps2[L].rotationOutlierStrength = -1;
+  const second = make(ps2);
+  assert.equal(second.comp.controllerGlitchRejection(L), false);
+  on(second.comp, L);
+  assert.equal(ps2[L].outlierStrength, 0.8); assert.equal(ps2[L].rotationOutlierStrength, 0.7);
+});
+
+test('remembered rotation-only strengths survive the disabled-device path', () => {
+  const ps = defaultConfig(); ps.linkControllers = false;
+  Object.assign(ps[L], P.SteadinessSettings.medium, { enable: false, outlierStrength: 0, rotationOutlierStrength: 0.55 });
+  const { comp } = make(ps);
+  assert.deepEqual(shown(comp, L), { s: 'off', g: false }, 'a disabled device shows Off / Off');
+  comp.setControllerSteadiness(L, 'light');   // enables the device; rejection must stay off
+  assert.deepEqual(shown(comp, L), { s: 'light', g: false });
+  assert.equal(ps[L].outlierStrength, 0); assert.equal(ps[L].rotationOutlierStrength, 0);
+  on(comp, L);
+  assert.equal(ps[L].outlierStrength, 0); assert.equal(ps[L].rotationOutlierStrength, 0.55);
+});
+
+test('linked controllers keep their own remembered strengths (one rotation-only, one position-heavy)', () => {
+  const ps = defaultConfig(); ps.linkControllers = true;
+  Object.assign(ps[L], { outlierStrength: 0, rotationOutlierStrength: 0.55 });
+  Object.assign(ps[R], { outlierStrength: 0.9, rotationOutlierStrength: 0 });
+  const { comp } = make(ps);
+  off(comp, L); on(comp, L);
+  assert.deepEqual(pick(ps[L], ['outlierStrength', 'rotationOutlierStrength']), { outlierStrength: 0, rotationOutlierStrength: 0.55 });
+  assert.deepEqual(pick(ps[R], ['outlierStrength', 'rotationOutlierStrength']), { outlierStrength: 0.9, rotationOutlierStrength: 0 });
+});

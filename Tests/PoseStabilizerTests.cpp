@@ -1863,6 +1863,36 @@ static void TestControllerCombinations() {
 	}
 }
 
+
+static void TestDisabledDeviceDisablesEverything() {
+	Header("G2. a disabled device (Off + Off) ignores ALL its other settings: prediction, velocity validation, spike rejection, filtering");
+	// every advanced feature is configured as strongly as possible, but the device-level enable flag is off
+	DeviceParams p = ControllerParams();
+	p.enable = false;
+	p.maxPredictionSec = 0.06;       // tracking-loss prediction configured
+	p.validateVelocity = true;       // velocity validation configured
+	p.pos.outlierStrength = p.rot.outlierStrength = 1.0;
+	PoseStabilizer st = Single(p);
+	Series s = Generate(HandMotion, UniformTimes(3.0, 500), Noise(), 290);
+	for (size_t i = 500; i < 520; i++) { s.raw[i].positionValid = false; s.raw[i].position.x += 2.0; }   // 40 ms position tracking loss (garbage while lost)
+	for (size_t i = 800; i < 808; i++) s.raw[i].velocity = {0, 0, -9.0};                                    // velocity glitch
+	AddPositionOffset(s, 1000, 6, {0.15, 0, 0});                                                            // 15 cm spike
+	bool identical = true, anyPredicted = false;
+	int events = 0;
+	for (const Sample& sm : s.raw) {
+		Output o;
+		const bool applied = st.Update(DeviceRightController, sm, o);
+		identical &= !applied && std::memcmp(&o.position, &sm.position, sizeof(Vec3)) == 0 && std::memcmp(&o.rotation, &sm.rotation, sizeof(Quat)) == 0 &&
+		             std::memcmp(&o.velocity, &sm.velocity, sizeof(Vec3)) == 0 && std::memcmp(&o.angularVelocity, &sm.angularVelocity, sizeof(Vec3)) == 0;
+		anyPredicted |= o.predicted;
+		events += o.events != 0;
+	}
+	const Stats stt = st.GetStats(DeviceRightController);
+	std::printf("  tracking loss, velocity glitch and 15 cm spike with prediction/validation/rejection all configured: output identical to input: %s, predicted samples: %s, events: %d, velocity overrides %u\n",
+		identical ? "yes" : "NO", anyPredicted ? "YES" : "none", events, stt.velocityOverrides);
+	CHECK(identical && !anyPredicted && events == 0 && stt.velocityOverrides == 0 && stt.predictionsStarted == 0, "a disabled device must be completely original, whatever else is configured");
+}
+
 static void TestMasterAndLive() {
 	Header("13. live reconfiguration & device reset");
 	PoseStabilizer st;
@@ -1922,6 +1952,7 @@ int main(int argc, char** argv) {
 	TestPerChannelClocks();
 	TestHeadsetSpikeRejection();
 	TestControllerCombinations();
+	TestDisabledDeviceDisablesEverything();
 	TestControllerBehaviours();
 	TestCommonModeTransient();
 	TestDiagnostics();
