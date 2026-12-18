@@ -9,6 +9,7 @@
 #include "../Helpers/vr_blockqueue.h"
 #include "PvrPoseConversion.h"
 #include "../Tracking/ControllerPoseSmoothing.h"
+#include "../Helpers/PvrRuntimeDiagnostics.h"
 
 #include <DirectXMath.h>
 #include <filesystem>
@@ -26,6 +27,79 @@ static_assert(PvrPoseConversion::kPositionTracked == pvrStatus_PositionTracked);
 static PoseStab::PoseStabilizer s_poseStabilizer;
 static std::atomic<bool> s_poseStabilizerResetRequested[2] = {};
 static uint32_t s_poseStabilizerConfigGeneration = UINT32_MAX;
+static bool s_pvrDiagnosticsEnabled = false;
+static PvrDiagnostics::ControllerWindow s_controllerDiagnosticWindows[2];
+static double s_controllerSampleLogTimes[2] = {};
+static double s_controllerSummaryTimes[2] = {};
+static uint64_t s_trackingStatePolls = 0;
+static double s_trackingSummaryTime = 0.0;
+static double s_lastTrackingPollTime = 0.0;
+static PvrDiagnostics::Range s_trackingPollIntervalsMs;
+static PvrDiagnostics::Range s_trackingLockWaitMs;
+static PvrDiagnostics::Range s_trackingCallMs;
+static uint64_t s_driverFrameCount = 0;
+static double s_driverFrameSummaryTime = 0.0;
+static double s_lastDriverFrameTime = 0.0;
+static PvrDiagnostics::Range s_driverFrameIntervalsMs;
+static PvrDiagnostics::Range s_driverFrameDurationMs;
+static PvrDiagnostics::Range s_driverFramePvrLockWaitMs;
+static PvrDiagnostics::Range s_driverFramePvrLockHoldMs;
+
+static double PvrDiagnosticsHostTimeSeconds() {
+	static const double frequency = [] {
+		LARGE_INTEGER value = {};
+		QueryPerformanceFrequency(&value);
+		return static_cast<double>(value.QuadPart);
+	}();
+	LARGE_INTEGER value = {};
+	QueryPerformanceCounter(&value);
+	return value.QuadPart / frequency;
+}
+
+static double PvrDiagnosticsElapsedMilliseconds(const LARGE_INTEGER& start, const LARGE_INTEGER& end) {
+	static const double frequency = [] {
+		LARGE_INTEGER value = {};
+		QueryPerformanceFrequency(&value);
+		return static_cast<double>(value.QuadPart);
+	}();
+	return (end.QuadPart - start.QuadPart) * 1000.0 / frequency;
+}
+
+static void RecordDriverFrameDiagnostics(
+	const LARGE_INTEGER& frameStart,
+	const LARGE_INTEGER& pvrLockWaitStart,
+	const LARGE_INTEGER& pvrLockAcquired) {
+	LARGE_INTEGER finished = {};
+	QueryPerformanceCounter(&finished);
+	const double finishedSeconds = PvrDiagnosticsHostTimeSeconds();
+	if (s_lastDriverFrameTime > 0.0) {
+		s_driverFrameIntervalsMs.Add((finishedSeconds - s_lastDriverFrameTime) * 1000.0);
+	}
+	s_lastDriverFrameTime = finishedSeconds;
+	++s_driverFrameCount;
+	s_driverFrameDurationMs.Add(PvrDiagnosticsElapsedMilliseconds(frameStart, finished));
+	s_driverFramePvrLockWaitMs.Add(PvrDiagnosticsElapsedMilliseconds(pvrLockWaitStart, pvrLockAcquired));
+	s_driverFramePvrLockHoldMs.Add(PvrDiagnosticsElapsedMilliseconds(pvrLockAcquired, finished));
+
+	if (s_driverFrameSummaryTime == 0.0) s_driverFrameSummaryTime = finishedSeconds;
+	if (finishedSeconds - s_driverFrameSummaryTime < 1.0) return;
+	const double elapsed = finishedSeconds - s_driverFrameSummaryTime;
+	DriverLog(
+		"PVR_DIAG driverFrame hostQpc=%.6f runHz=%.1f frames=%llu intervalMs(avg/min/max)=%.3f/%.3f/%.3f durationMs(avg/max)=%.3f/%.3f pvrLockWaitMs(avg/max)=%.3f/%.3f pvrLockHoldMs(avg/max)=%.3f/%.3f",
+		finishedSeconds,
+		s_driverFrameCount / elapsed,
+		static_cast<unsigned long long>(s_driverFrameCount),
+		s_driverFrameIntervalsMs.Average(), s_driverFrameIntervalsMs.minimum, s_driverFrameIntervalsMs.maximum,
+		s_driverFrameDurationMs.Average(), s_driverFrameDurationMs.maximum,
+		s_driverFramePvrLockWaitMs.Average(), s_driverFramePvrLockWaitMs.maximum,
+		s_driverFramePvrLockHoldMs.Average(), s_driverFramePvrLockHoldMs.maximum);
+	s_driverFrameCount = 0;
+	s_driverFrameIntervalsMs = {};
+	s_driverFrameDurationMs = {};
+	s_driverFramePvrLockWaitMs = {};
+	s_driverFramePvrLockHoldMs = {};
+	s_driverFrameSummaryTime = finishedSeconds;
+}
 
 static int ControllerSideForRole(vr::ETrackedControllerRole role) {
 	return role == vr::TrackedControllerRole_LeftHand ? 0 : 1;
@@ -40,19 +114,24 @@ static void RequestControllerStabilizerReset(vr::ETrackedControllerRole role) {
 }
 
 static void RefreshPoseStabilizerConfig() {
-	PoseSmoothingConfig smoothingConfig;
-	uint32_t generation;
-	{
-		std::lock_guard<std::mutex> lock(driverConfigLock);
-		smoothingConfig = driverConfig.poseSmoothing;
-		generation = driverConfigGeneration.load(std::memory_order_relaxed);
-	}
-	PoseStab::RefreshControllerPoseSmoothingConfig(
+	const uint32_t observedGeneration = driverConfigGeneration.load(std::memory_order_relaxed);
+	PoseStab::RefreshControllerPoseSmoothingConfigIfChanged(
 		s_poseStabilizer,
-		smoothingConfig.enable,
-		smoothingConfig.sensitivity,
-		generation,
-		s_poseStabilizerConfigGeneration);
+		observedGeneration,
+		s_poseStabilizerConfigGeneration,
+		[] {
+			PoseSmoothingConfig smoothingConfig;
+			uint32_t generation;
+			{
+				std::lock_guard<std::mutex> lock(driverConfigLock);
+				smoothingConfig = driverConfig.poseSmoothing;
+				generation = driverConfigGeneration.load(std::memory_order_relaxed);
+			}
+			return PoseStab::ControllerPoseSmoothingConfigSnapshot{
+				smoothingConfig.enable,
+				smoothingConfig.sensitivity,
+				generation};
+		});
 }
 
 static void ResetRequestedControllerFilters() {
@@ -374,6 +453,114 @@ public:
 				poseState.TimeInSeconds,
 				pose);
 			vr::VRServerDriverHost()->TrackedDevicePoseUpdated(deviceIndex, pose, sizeof(pose));
+
+			if (s_pvrDiagnosticsEnabled) {
+				const double hostTime = PvrDiagnosticsHostTimeSeconds();
+				const double pvrPublicationTime = PimaxCommon::GetPvrTime();
+				const bool isLeft = role == vr::TrackedControllerRole_LeftHand;
+				const int side = isLeft ? 0 : 1;
+				PvrDiagnostics::ControllerSample sample;
+				sample.isLeft = isLeft;
+				sample.pvrIndex = PvrPoseConversion::ControllerIndexForRole(isLeft);
+				sample.deviceIndex = deviceIndex;
+				sample.hostTimeSeconds = hostTime;
+				sample.sourceTimeSeconds = poseState.TimeInSeconds;
+				sample.pvrTimeAtConversion = pvrNow;
+				sample.pvrTimeAtPublication = pvrPublicationTime;
+				sample.poseTimeOffset = pose.poseTimeOffset;
+				sample.statusFlags = poseState.StatusFlags;
+				sample.positionTracked = (poseState.StatusFlags & pvrStatus_PositionTracked) != 0;
+				sample.orientationTracked = (poseState.StatusFlags & pvrStatus_OrientationTracked) != 0;
+				sample.rawPosition[0] = poseState.ThePose.Position.x;
+				sample.rawPosition[1] = poseState.ThePose.Position.y;
+				sample.rawPosition[2] = poseState.ThePose.Position.z;
+				sample.rawOrientation[0] = poseState.ThePose.Orientation.x;
+				sample.rawOrientation[1] = poseState.ThePose.Orientation.y;
+				sample.rawOrientation[2] = poseState.ThePose.Orientation.z;
+				sample.rawOrientation[3] = poseState.ThePose.Orientation.w;
+				sample.publishedValid = pose.poseIsValid;
+				sample.publishedRunningOk = pose.result == vr::TrackingResult_Running_OK;
+				sample.publishedRotationOnly = pose.result == vr::TrackingResult_Fallback_RotationOnly;
+				for (int axis = 0; axis < 3; ++axis) sample.publishedPosition[axis] = pose.vecPosition[axis];
+				sample.publishedOrientation[0] = pose.qRotation.x;
+				sample.publishedOrientation[1] = pose.qRotation.y;
+				sample.publishedOrientation[2] = pose.qRotation.z;
+				sample.publishedOrientation[3] = pose.qRotation.w;
+				for (int axis = 0; axis < 3; ++axis) sample.driverFromHeadTranslation[axis] = pose.vecDriverFromHeadTranslation[axis];
+				sample.driverFromHeadRotation[0] = pose.qDriverFromHeadRotation.x;
+				sample.driverFromHeadRotation[1] = pose.qDriverFromHeadRotation.y;
+				sample.driverFromHeadRotation[2] = pose.qDriverFromHeadRotation.z;
+				sample.driverFromHeadRotation[3] = pose.qDriverFromHeadRotation.w;
+
+				auto& window = s_controllerDiagnosticWindows[side];
+				window.Observe(sample);
+				if (s_controllerSampleLogTimes[side] == 0.0 || hostTime - s_controllerSampleLogTimes[side] >= 0.5) {
+					DriverLog(
+						"PVR_DIAG controller sample role=%s handIndex=%u device=%u hostQpc=%.6f flags=0x%08X sourceTime=%.6f ageMs=%.3f poseOffsetMs=%.3f rawPos=(%.4f,%.4f,%.4f) rawQ=(%.5f,%.5f,%.5f,%.5f) valid=%d result=%d publishedPos=(%.4f,%.4f,%.4f) publishedQ=(%.5f,%.5f,%.5f,%.5f) driverFromHead=(%.4f,%.4f,%.4f) driverFromHeadQ=(%.5f,%.5f,%.5f,%.5f)",
+						isLeft ? "left" : "right",
+						sample.pvrIndex,
+						sample.deviceIndex,
+						sample.hostTimeSeconds,
+						sample.statusFlags,
+						sample.sourceTimeSeconds,
+						(sample.pvrTimeAtPublication - sample.sourceTimeSeconds) * 1000.0,
+						sample.poseTimeOffset * 1000.0,
+						sample.rawPosition[0], sample.rawPosition[1], sample.rawPosition[2],
+						sample.rawOrientation[0], sample.rawOrientation[1], sample.rawOrientation[2], sample.rawOrientation[3],
+						sample.publishedValid ? 1 : 0,
+						static_cast<int>(pose.result),
+						sample.publishedPosition[0], sample.publishedPosition[1], sample.publishedPosition[2],
+						sample.publishedOrientation[0], sample.publishedOrientation[1], sample.publishedOrientation[2], sample.publishedOrientation[3],
+						sample.driverFromHeadTranslation[0], sample.driverFromHeadTranslation[1], sample.driverFromHeadTranslation[2],
+						sample.driverFromHeadRotation[0], sample.driverFromHeadRotation[1], sample.driverFromHeadRotation[2], sample.driverFromHeadRotation[3]);
+					s_controllerSampleLogTimes[side] = hostTime;
+				}
+
+				if (hostTime - s_controllerSummaryTimes[side] >= 1.0) {
+					const double elapsed = hostTime - s_controllerSummaryTimes[side];
+					const auto& poll = window.pollIntervalMs;
+					const auto& source = window.sourceIntervalMs;
+					const auto& age = window.publicationAgeMs;
+					const auto& rawPosition = window.rawPositionStepMeters;
+					const auto& publishedPosition = window.publishedPositionStepMeters;
+					const auto& rawRotation = window.rawRotationStepDegrees;
+					const auto& publishedRotation = window.publishedRotationStepDegrees;
+					DriverLog(
+						"PVR_DIAG controller role=%s handIndex=%u device=%u hostQpc=%.6f publishHz=%.1f rawHz=%.1f polls=%llu new=%llu repeated=%llu outOfOrder=%llu validity(pos=%llu/%llu trans=%llu rot=%llu/%llu trans=%llu published=%llu trans=%llu result(run=%llu,rotationOnly=%llu) mismatches=%llu/%llu) ageMs(avg/max)=%.3f/%.3f pollMs(avg/min/max)=%.3f/%.3f/%.3f sampleMs(avg/min/max)=%.3f/%.3f/%.3f rawPosStepM(avg/max)=%.5f/%.5f outputPosStepM(avg/max)=%.5f/%.5f rawRotStepDeg(avg/max)=%.3f/%.3f outputRotStepDeg(avg/max)=%.3f/%.3f timestampErrorMs(avg/max)=%.4f/%.4f",
+						isLeft ? "left" : "right",
+						sample.pvrIndex,
+						sample.deviceIndex,
+						hostTime,
+						window.pollCount / elapsed,
+						window.SourceRateHz(),
+						static_cast<unsigned long long>(window.pollCount),
+						static_cast<unsigned long long>(window.distinctSourceSamples),
+						static_cast<unsigned long long>(window.repeatedSourceSamples),
+						static_cast<unsigned long long>(window.outOfOrderSourceSamples),
+						static_cast<unsigned long long>(window.positionValidPolls),
+						static_cast<unsigned long long>(window.pollCount),
+						static_cast<unsigned long long>(window.positionValidityTransitions),
+						static_cast<unsigned long long>(window.orientationValidPolls),
+						static_cast<unsigned long long>(window.pollCount),
+						static_cast<unsigned long long>(window.orientationValidityTransitions),
+						static_cast<unsigned long long>(window.publishedValidPolls),
+						static_cast<unsigned long long>(window.publishedValidityTransitions),
+						static_cast<unsigned long long>(window.publishedRunningOkPolls),
+						static_cast<unsigned long long>(window.publishedRotationOnlyPolls),
+						static_cast<unsigned long long>(window.poseValidityMismatches),
+						static_cast<unsigned long long>(window.fullTrackingMismatches),
+						age.Average(), age.maximum,
+						poll.Average(), poll.minimum, poll.maximum,
+						source.Average(), source.minimum, source.maximum,
+						rawPosition.Average(), rawPosition.maximum,
+						publishedPosition.Average(), publishedPosition.maximum,
+						rawRotation.Average(), rawRotation.maximum,
+						publishedRotation.Average(), publishedRotation.maximum,
+						window.poseTimestampConsistencyMs.Average(), window.poseTimestampConsistencyMs.maximum);
+					window.ResetWindow();
+					s_controllerSummaryTimes[side] = hostTime;
+				}
+			}
 		}
 	}
 
@@ -497,7 +684,16 @@ void PimaxSlamDriver::RunFrame() {
 		// don't do anything if not the active device
 		return;
 	}
+	const bool measurePvrLock = PvrDiagnostics::Enabled();
+	LARGE_INTEGER frameStart = {};
+	LARGE_INTEGER pvrLockWaitStart = {};
+	LARGE_INTEGER pvrLockAcquired = {};
+	if (measurePvrLock) {
+		QueryPerformanceCounter(&frameStart);
+		pvrLockWaitStart = frameStart;
+	}
 	shared_lock_guard<std::shared_mutex> lock(PimaxCommon::pvrLock);
+	if (measurePvrLock) QueryPerformanceCounter(&pvrLockAcquired);
 	
 	if (driverConfig.hasBeenUpdated) {
 		// We need to set this config value before UpdateSettings() runs.
@@ -519,6 +715,7 @@ void PimaxSlamDriver::RunFrame() {
 	if (CheckPvrDeviceLost()) {
 		StopPvrTracking();
 		StopEyeTracking();
+		if (measurePvrLock) RecordDriverFrameDiagnostics(frameStart, pvrLockWaitStart, pvrLockAcquired);
 		return;
 	}
 
@@ -541,6 +738,7 @@ void PimaxSlamDriver::RunFrame() {
 	if (s_cameraDriver) {
 		s_cameraDriver->RunFrame();
 	}
+	if (measurePvrLock) RecordDriverFrameDiagnostics(frameStart, pvrLockWaitStart, pvrLockAcquired);
 }
 
 void PimaxSlamDriver::RunPvrBackground() {
@@ -654,6 +852,21 @@ void PimaxSlamDriver::StopPvrTracking() {
 
 void PimaxSlamDriver::PvrTrackingThread() {
 	SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+	s_pvrDiagnosticsEnabled = PvrDiagnostics::Enabled();
+	if (s_pvrDiagnosticsEnabled) {
+		for (int side = 0; side < 2; ++side) {
+			s_controllerDiagnosticWindows[side].ResetAll();
+			s_controllerSampleLogTimes[side] = 0.0;
+			s_controllerSummaryTimes[side] = PvrDiagnosticsHostTimeSeconds();
+		}
+		s_trackingStatePolls = 0;
+		s_trackingSummaryTime = PvrDiagnosticsHostTimeSeconds();
+		s_lastTrackingPollTime = 0.0;
+		s_trackingPollIntervalsMs = {};
+		s_trackingLockWaitMs = {};
+		s_trackingCallMs = {};
+		DriverLog("PVR_DIAG enabled via CUSTOMHEADSET_PVR_DIAGNOSTICS=1; restart SteamVR with the variable unset to disable");
+	}
 
 	const HANDLE timer = CreateWaitableTimer(nullptr, false, nullptr);
 	const LARGE_INTEGER noDelay = {};
@@ -676,9 +889,41 @@ void PimaxSlamDriver::PvrTrackingThread() {
 		RefreshPoseStabilizerConfig();
 
 		pvrTrackingState trackingState = {};
+		double pollWaitStart = 0.0;
+		double lockAcquired = 0.0;
+		double trackingCallFinished = 0.0;
+		if (s_pvrDiagnosticsEnabled) pollWaitStart = PvrDiagnosticsHostTimeSeconds();
 		{
 			shared_lock_guard<std::shared_mutex> lock(PimaxCommon::pvrLock);
+			if (s_pvrDiagnosticsEnabled) lockAcquired = PvrDiagnosticsHostTimeSeconds();
 			pvr_getTrackingState(GetPvrSession(), pvrNow, &trackingState);
+			if (s_pvrDiagnosticsEnabled) trackingCallFinished = PvrDiagnosticsHostTimeSeconds();
+		}
+		if (s_pvrDiagnosticsEnabled) {
+			const double pollFinished = PvrDiagnosticsHostTimeSeconds();
+			++s_trackingStatePolls;
+			if (s_lastTrackingPollTime > 0.0) {
+				s_trackingPollIntervalsMs.Add((pollFinished - s_lastTrackingPollTime) * 1000.0);
+			}
+			s_lastTrackingPollTime = pollFinished;
+			s_trackingLockWaitMs.Add((lockAcquired - pollWaitStart) * 1000.0);
+			s_trackingCallMs.Add((trackingCallFinished - lockAcquired) * 1000.0);
+			if (pollFinished - s_trackingSummaryTime >= 1.0) {
+				const double elapsed = pollFinished - s_trackingSummaryTime;
+				DriverLog(
+					"PVR_DIAG trackingState hostQpc=%.6f pollHz=%.1f polls=%llu pollMs(avg/min/max)=%.3f/%.3f/%.3f pvrLockWaitMs(avg/max)=%.3f/%.3f pvrCallMs(avg/max)=%.3f/%.3f",
+					pollFinished,
+					s_trackingStatePolls / elapsed,
+					static_cast<unsigned long long>(s_trackingStatePolls),
+					s_trackingPollIntervalsMs.Average(), s_trackingPollIntervalsMs.minimum, s_trackingPollIntervalsMs.maximum,
+					s_trackingLockWaitMs.Average(), s_trackingLockWaitMs.maximum,
+					s_trackingCallMs.Average(), s_trackingCallMs.maximum);
+				s_trackingStatePolls = 0;
+				s_trackingPollIntervalsMs = {};
+				s_trackingLockWaitMs = {};
+				s_trackingCallMs = {};
+				s_trackingSummaryTime = pollFinished;
+			}
 		}
 		
 		if((trackingState.HeadPose.StatusFlags & pvrStatus_PositionTracked) == 0 || trackingSinceTime == 0){

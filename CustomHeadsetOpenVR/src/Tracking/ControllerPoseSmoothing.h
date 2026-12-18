@@ -6,6 +6,12 @@
 
 namespace PoseStab {
 
+struct ControllerPoseSmoothingConfigSnapshot {
+	bool enabled = false;
+	double sensitivity = 0.0;
+	uint32_t generation = 0;
+};
+
 inline bool RefreshControllerPoseSmoothingConfig(
 	PoseStabilizer& stabilizer,
 	bool enabled,
@@ -22,6 +28,23 @@ inline bool RefreshControllerPoseSmoothingConfig(
 	stabilizer.SetParams(params);
 	appliedGeneration = generation;
 	return true;
+}
+
+template <typename ReadCurrentConfig>
+inline bool RefreshControllerPoseSmoothingConfigIfChanged(
+	PoseStabilizer& stabilizer,
+	uint32_t observedGeneration,
+	uint32_t& appliedGeneration,
+	ReadCurrentConfig&& readCurrentConfig) {
+	if (observedGeneration == appliedGeneration) return false;
+
+	const ControllerPoseSmoothingConfigSnapshot config = readCurrentConfig();
+	return RefreshControllerPoseSmoothingConfig(
+		stabilizer,
+		config.enabled,
+		config.sensitivity,
+		config.generation,
+		appliedGeneration);
 }
 
 inline bool ApplyControllerPoseSmoothing(PoseStabilizer& stabilizer, int device, double sampleTime, vr::DriverPose_t& pose) {

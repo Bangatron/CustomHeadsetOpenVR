@@ -140,6 +140,27 @@ static void TestRuntimeSettingsRefreshWithoutRestart() {
 		"live-disabled controller poses should pass through unchanged");
 }
 
+static void TestUnchangedSmoothingGenerationSkipsConfigRead() {
+	PoseStabilizer stabilizer;
+	uint32_t appliedGeneration = 7;
+	int configReads = 0;
+	const auto readConfig = [&] {
+		++configReads;
+		return ControllerPoseSmoothingConfigSnapshot{true, 80.0, 8};
+	};
+
+	CHECK(!RefreshControllerPoseSmoothingConfigIfChanged(stabilizer, 7, appliedGeneration, readConfig),
+		"an unchanged generation must not read the shared config");
+	CHECK(configReads == 0, "the fast path must avoid invoking the locked config reader");
+
+	CHECK(RefreshControllerPoseSmoothingConfigIfChanged(stabilizer, 8, appliedGeneration, readConfig),
+		"a changed generation should read and apply the current config");
+	CHECK(configReads == 1 && appliedGeneration == 8,
+		"the changed generation should acquire the config snapshot once");
+	CHECK(stabilizer.GetParams().enable,
+		"the changed snapshot should update the running stabilizer");
+}
+
 static void TestCurrentValidityLossAndRecovery() {
 	PoseStabilizer stabilizer;
 	stabilizer.SetParams(MakeParams());
@@ -246,6 +267,7 @@ static void TestDisconnectReset() {
 int main() {
 	TestHmdAndDisabledPassthrough();
 	TestRuntimeSettingsRefreshWithoutRestart();
+	TestUnchangedSmoothingGenerationSkipsConfigRead();
 	TestCurrentValidityLossAndRecovery();
 	TestDriverPoseMetadataAndModelTransformsPreserved();
 	TestIndependentControllerState();
