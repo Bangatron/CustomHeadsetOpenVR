@@ -158,14 +158,64 @@ namespace {
 			"controller diagnostics detect inconsistent PVR flags and published validity");
 		Expect(window.rawPositionStepMeters.count == 0 && window.rawRotationStepDegrees.count == 1,
 			"raw motion metrics advance only when a distinct valid source sample arrives");
-		Expect(window.publishedPositionStepMeters.count == 2,
-			"published motion metrics include each valid pose delivered to OpenVR");
+		Expect(window.publishedPositionStepMeters.count == 1,
+			"published position metrics exclude rotation-only poses without a valid position");
+		Expect(window.publishedRotationStepDegrees.count == 2,
+			"published orientation metrics continue across rotation-only poses");
 		Expect(window.poseTimestampConsistencyMs.maximum < 0.0001,
 			"published pose offsets remain relative to the PVR time used during conversion");
 
 		window.ResetWindow();
 		Expect(window.pollCount == 0 && window.repeatedSourceSamples == 0,
 			"diagnostic windows reset counters after summaries");
+	}
+
+	void TestControllerDiagnosticPositionPeaksKeepCorrelatedSamples() {
+		PvrDiagnostics::ControllerWindow window;
+		PvrDiagnostics::ControllerSample sample;
+		sample.positionTracked = true;
+		sample.orientationTracked = true;
+		sample.publishedValid = true;
+		sample.publishedRunningOk = true;
+		sample.statusFlags = kOrientationTracked | kPositionTracked;
+		sample.sourceTimeSeconds = 1.0;
+		sample.hostTimeSeconds = 2.0;
+		sample.rawPosition[0] = 0.0;
+		sample.publishedPosition[0] = 0.0;
+		window.Observe(sample);
+
+		sample.sourceTimeSeconds = 1.01;
+		sample.hostTimeSeconds = 2.01;
+		sample.pvrTimeAtPublication = 1.012;
+		sample.rawPosition[0] = 1.0;
+		sample.publishedPosition[0] = 0.8;
+		window.Observe(sample);
+
+		Expect(window.rawPositionPeak.available && std::fabs(window.rawPositionPeak.stepMeters - 1.0) < 0.0001,
+			"raw position peak retains the largest distinct valid PVR step");
+		Expect(window.rawPositionPeak.sample.sourceTimeSeconds == 1.01 &&
+			window.rawPositionPeak.sample.statusFlags == (kOrientationTracked | kPositionTracked) &&
+			std::fabs(window.rawPositionPeak.sample.publishedPosition[0] - 0.8) < 0.0001,
+			"raw peak retains source timing, validity, and simultaneous published pose");
+		Expect(window.publishedPositionPeak.available && std::fabs(window.publishedPositionPeak.stepMeters - 0.8) < 0.0001 &&
+			std::fabs(window.publishedPositionPeak.sample.rawPosition[0] - 1.0) < 0.0001,
+			"published peak retains the simultaneous raw PVR position");
+
+		window.ResetWindow();
+		Expect(!window.rawPositionPeak.available && !window.publishedPositionPeak.available,
+			"position peak records reset with their one-second diagnostic window");
+	}
+
+	void TestTrackingResultDiagnosticsCountApiErrors() {
+		PvrDiagnostics::TrackingResultWindow window;
+		window.Observe(0, 0);
+		window.Observe(7, 0);
+
+		Expect(window.polls == 2 && window.errors == 1 && window.lastResult == 7,
+			"tracking diagnostics count failed PVR results and retain the latest result");
+		window.ResetWindow();
+		Expect(window.polls == 0 && window.errors == 0 && window.lastResult == 0,
+			"tracking result counters reset for the next diagnostic interval");
 	}
 
 	void TestCameraDiagnosticsCountRepeatedAndSkippedFrames() {
@@ -221,6 +271,8 @@ int main() {
 	TestReconnectAndDisconnect();
 	TestControllerRoleMapping();
 	TestControllerDiagnosticsSeparateRawAndPublishedSamples();
+	TestControllerDiagnosticPositionPeaksKeepCorrelatedSamples();
+	TestTrackingResultDiagnosticsCountApiErrors();
 	TestCameraDiagnosticsCountRepeatedAndSkippedFrames();
 	TestModelTransformIsInverted();
 

@@ -51,6 +51,29 @@ struct ControllerSample {
 	double driverFromHeadRotation[4] = {0.0, 0.0, 0.0, 1.0};
 };
 
+struct ControllerPositionPeak {
+	bool available = false;
+	double stepMeters = 0.0;
+	ControllerSample sample;
+};
+
+struct TrackingResultWindow {
+	uint64_t polls = 0;
+	uint64_t errors = 0;
+	uint32_t lastResult = 0;
+
+	void Observe(uint32_t result, uint32_t successResult) {
+		++polls;
+		lastResult = result;
+		if (result != successResult) ++errors;
+	}
+
+	void ResetWindow() {
+		polls = errors = 0;
+		lastResult = 0;
+	}
+};
+
 class ControllerWindow {
 public:
 	uint64_t pollCount = 0;
@@ -76,6 +99,8 @@ public:
 	Range rawRotationStepDegrees;
 	Range publishedPositionStepMeters;
 	Range publishedRotationStepDegrees;
+	ControllerPositionPeak rawPositionPeak;
+	ControllerPositionPeak publishedPositionPeak;
 
 	void Observe(const ControllerSample& sample) {
 		++pollCount;
@@ -126,7 +151,11 @@ public:
 			(sample.poseTimeOffset - (sample.sourceTimeSeconds - sample.pvrTimeAtConversion)) * 1000.0);
 
 		if (sourceChanged && sample.positionTracked) {
-			if (hasRawPosition_) rawPositionStepMeters.Add(PositionDelta(sample.rawPosition, lastRawPosition_));
+			if (hasRawPosition_) {
+				const double stepMeters = PositionDelta(sample.rawPosition, lastRawPosition_);
+				rawPositionStepMeters.Add(stepMeters);
+				ObservePositionPeak(rawPositionPeak, stepMeters, sample);
+			}
 			Copy3(sample.rawPosition, lastRawPosition_);
 			hasRawPosition_ = true;
 		}
@@ -142,17 +171,27 @@ public:
 			hasRawOrientation_ = false;
 		}
 
-		if (sample.publishedValid) {
+		if (sample.publishedRunningOk) {
 			if (hasPublishedPosition_) {
-				publishedPositionStepMeters.Add(PositionDelta(sample.publishedPosition, lastPublishedPosition_));
-				publishedRotationStepDegrees.Add(RotationDeltaDegrees(sample.publishedOrientation, lastPublishedOrientation_));
+				const double stepMeters = PositionDelta(sample.publishedPosition, lastPublishedPosition_);
+				publishedPositionStepMeters.Add(stepMeters);
+				ObservePositionPeak(publishedPositionPeak, stepMeters, sample);
 			}
 			Copy3(sample.publishedPosition, lastPublishedPosition_);
-			Copy4(sample.publishedOrientation, lastPublishedOrientation_);
 			hasPublishedPosition_ = true;
 		}
 		else {
 			hasPublishedPosition_ = false;
+		}
+		if (sample.publishedValid) {
+			if (hasPublishedOrientation_) {
+				publishedRotationStepDegrees.Add(RotationDeltaDegrees(sample.publishedOrientation, lastPublishedOrientation_));
+			}
+			Copy4(sample.publishedOrientation, lastPublishedOrientation_);
+			hasPublishedOrientation_ = true;
+		}
+		else {
+			hasPublishedOrientation_ = false;
 		}
 	}
 
@@ -169,15 +208,24 @@ public:
 		pollIntervalMs = sourceIntervalMs = publicationAgeMs = poseTimestampConsistencyMs = {};
 		rawPositionStepMeters = rawRotationStepDegrees = {};
 		publishedPositionStepMeters = publishedRotationStepDegrees = {};
+		rawPositionPeak = publishedPositionPeak = {};
 	}
 
 	void ResetAll() {
 		ResetWindow();
 		hasHostTime_ = hasSourceTime_ = hasValidity_ = false;
-		hasRawPosition_ = hasRawOrientation_ = hasPublishedPosition_ = false;
+		hasRawPosition_ = hasRawOrientation_ = hasPublishedPosition_ = hasPublishedOrientation_ = false;
 	}
 
 private:
+	static void ObservePositionPeak(ControllerPositionPeak& peak, double stepMeters, const ControllerSample& sample) {
+		if (!peak.available || stepMeters > peak.stepMeters) {
+			peak.available = true;
+			peak.stepMeters = stepMeters;
+			peak.sample = sample;
+		}
+	}
+
 	static void Copy3(const double source[3], double destination[3]) {
 		for (int i = 0; i < 3; ++i) destination[i] = source[i];
 	}
@@ -191,6 +239,7 @@ private:
 	bool hasRawPosition_ = false;
 	bool hasRawOrientation_ = false;
 	bool hasPublishedPosition_ = false;
+	bool hasPublishedOrientation_ = false;
 	bool lastPositionTracked_ = false;
 	bool lastOrientationTracked_ = false;
 	bool lastPublishedValid_ = false;

@@ -32,6 +32,7 @@ static PvrDiagnostics::ControllerWindow s_controllerDiagnosticWindows[2];
 static double s_controllerSampleLogTimes[2] = {};
 static double s_controllerSummaryTimes[2] = {};
 static uint64_t s_trackingStatePolls = 0;
+static PvrDiagnostics::TrackingResultWindow s_trackingStateResultWindow;
 static double s_trackingSummaryTime = 0.0;
 static double s_lastTrackingPollTime = 0.0;
 static PvrDiagnostics::Range s_trackingPollIntervalsMs;
@@ -63,6 +64,33 @@ static double PvrDiagnosticsElapsedMilliseconds(const LARGE_INTEGER& start, cons
 		return static_cast<double>(value.QuadPart);
 	}();
 	return (end.QuadPart - start.QuadPart) * 1000.0 / frequency;
+}
+
+static void LogControllerPositionPeak(const char* type, const PvrDiagnostics::ControllerPositionPeak& peak) {
+	if (!peak.available) return;
+	const auto& sample = peak.sample;
+	DriverLog(
+		"PVR_DIAG controller peak type=%s role=%s handIndex=%u device=%u stepM=%.5f hostQpc=%.6f sourceTime=%.6f ageMs=%.3f flags=0x%08X tracked(pos=%d,rot=%d) published(valid=%d,full=%d,rotationOnly=%d) rawPos=(%.4f,%.4f,%.4f) rawQ=(%.5f,%.5f,%.5f,%.5f) publishedPos=(%.4f,%.4f,%.4f) publishedQ=(%.5f,%.5f,%.5f,%.5f) driverFromHead=(%.4f,%.4f,%.4f) driverFromHeadQ=(%.5f,%.5f,%.5f,%.5f)",
+		type,
+		sample.isLeft ? "left" : "right",
+		sample.pvrIndex,
+		sample.deviceIndex,
+		peak.stepMeters,
+		sample.hostTimeSeconds,
+		sample.sourceTimeSeconds,
+		(sample.pvrTimeAtPublication - sample.sourceTimeSeconds) * 1000.0,
+		sample.statusFlags,
+		sample.positionTracked ? 1 : 0,
+		sample.orientationTracked ? 1 : 0,
+		sample.publishedValid ? 1 : 0,
+		sample.publishedRunningOk ? 1 : 0,
+		sample.publishedRotationOnly ? 1 : 0,
+		sample.rawPosition[0], sample.rawPosition[1], sample.rawPosition[2],
+		sample.rawOrientation[0], sample.rawOrientation[1], sample.rawOrientation[2], sample.rawOrientation[3],
+		sample.publishedPosition[0], sample.publishedPosition[1], sample.publishedPosition[2],
+		sample.publishedOrientation[0], sample.publishedOrientation[1], sample.publishedOrientation[2], sample.publishedOrientation[3],
+		sample.driverFromHeadTranslation[0], sample.driverFromHeadTranslation[1], sample.driverFromHeadTranslation[2],
+		sample.driverFromHeadRotation[0], sample.driverFromHeadRotation[1], sample.driverFromHeadRotation[2], sample.driverFromHeadRotation[3]);
 }
 
 static void RecordDriverFrameDiagnostics(
@@ -557,6 +585,8 @@ public:
 						rawRotation.Average(), rawRotation.maximum,
 						publishedRotation.Average(), publishedRotation.maximum,
 						window.poseTimestampConsistencyMs.Average(), window.poseTimestampConsistencyMs.maximum);
+					LogControllerPositionPeak("raw", window.rawPositionPeak);
+					LogControllerPositionPeak("published", window.publishedPositionPeak);
 					window.ResetWindow();
 					s_controllerSummaryTimes[side] = hostTime;
 				}
@@ -860,6 +890,7 @@ void PimaxSlamDriver::PvrTrackingThread() {
 			s_controllerSummaryTimes[side] = PvrDiagnosticsHostTimeSeconds();
 		}
 		s_trackingStatePolls = 0;
+		s_trackingStateResultWindow.ResetWindow();
 		s_trackingSummaryTime = PvrDiagnosticsHostTimeSeconds();
 		s_lastTrackingPollTime = 0.0;
 		s_trackingPollIntervalsMs = {};
@@ -892,16 +923,19 @@ void PimaxSlamDriver::PvrTrackingThread() {
 		double pollWaitStart = 0.0;
 		double lockAcquired = 0.0;
 		double trackingCallFinished = 0.0;
+		pvrResult trackingResult = pvr_failed;
 		if (s_pvrDiagnosticsEnabled) pollWaitStart = PvrDiagnosticsHostTimeSeconds();
 		{
 			shared_lock_guard<std::shared_mutex> lock(PimaxCommon::pvrLock);
 			if (s_pvrDiagnosticsEnabled) lockAcquired = PvrDiagnosticsHostTimeSeconds();
-			pvr_getTrackingState(GetPvrSession(), pvrNow, &trackingState);
+			trackingResult = pvr_getTrackingState(GetPvrSession(), pvrNow, &trackingState);
 			if (s_pvrDiagnosticsEnabled) trackingCallFinished = PvrDiagnosticsHostTimeSeconds();
 		}
 		if (s_pvrDiagnosticsEnabled) {
 			const double pollFinished = PvrDiagnosticsHostTimeSeconds();
 			++s_trackingStatePolls;
+			s_trackingStateResultWindow.Observe(
+				static_cast<uint32_t>(trackingResult), static_cast<uint32_t>(pvr_success));
 			if (s_lastTrackingPollTime > 0.0) {
 				s_trackingPollIntervalsMs.Add((pollFinished - s_lastTrackingPollTime) * 1000.0);
 			}
@@ -911,14 +945,17 @@ void PimaxSlamDriver::PvrTrackingThread() {
 			if (pollFinished - s_trackingSummaryTime >= 1.0) {
 				const double elapsed = pollFinished - s_trackingSummaryTime;
 				DriverLog(
-					"PVR_DIAG trackingState hostQpc=%.6f pollHz=%.1f polls=%llu pollMs(avg/min/max)=%.3f/%.3f/%.3f pvrLockWaitMs(avg/max)=%.3f/%.3f pvrCallMs(avg/max)=%.3f/%.3f",
+					"PVR_DIAG trackingState hostQpc=%.6f pollHz=%.1f polls=%llu result=%u errors=%llu pollMs(avg/min/max)=%.3f/%.3f/%.3f pvrLockWaitMs(avg/max)=%.3f/%.3f pvrCallMs(avg/max)=%.3f/%.3f",
 					pollFinished,
 					s_trackingStatePolls / elapsed,
 					static_cast<unsigned long long>(s_trackingStatePolls),
+					s_trackingStateResultWindow.lastResult,
+					static_cast<unsigned long long>(s_trackingStateResultWindow.errors),
 					s_trackingPollIntervalsMs.Average(), s_trackingPollIntervalsMs.minimum, s_trackingPollIntervalsMs.maximum,
 					s_trackingLockWaitMs.Average(), s_trackingLockWaitMs.maximum,
 					s_trackingCallMs.Average(), s_trackingCallMs.maximum);
 				s_trackingStatePolls = 0;
+				s_trackingStateResultWindow.ResetWindow();
 				s_trackingPollIntervalsMs = {};
 				s_trackingLockWaitMs = {};
 				s_trackingCallMs = {};
