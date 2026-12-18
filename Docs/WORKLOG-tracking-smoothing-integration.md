@@ -81,7 +81,7 @@ All results below are synthetic/source-level or build evidence; none are Dream A
 
 ### Verification for this audit
 
-- `npm --prefix CustomHeadsetGUI run test:smoothing`: TypeScript check succeeded and **14/14 tests passed**. Default, Japanese (`--configuration=ja`), and Traditional Chinese (`--configuration=zh-Hant`) Angular production builds succeeded; the localized builds report the same legacy-catalog and optional-chain warnings, with no missing controller-smoothing entries.
+- `npm --prefix CustomHeadsetGUI run test:smoothing`: TypeScript check succeeded and **14/14 tests passed**. Default, Japanese (`--configuration=ja`), and Traditional Chinese (`--configuration=zh-Hant`) Angular production builds succeeded. Existing localized-catalog warnings still include the pre-existing `Smoothing` navigation item; the new toggle and slider labels/descriptions have both locale targets and no missing translation entries.
 - Debug and Release x64 `CustomHeadsetOpenVR.sln` builds succeeded, including PVR-enabled `PimaxSlam.cpp` and `PimaxCamera.cpp`; the final build outputs reported no warnings.
 - Debug and Release native tests passed: ConfigPersistence (**85 checks**), PoseStabilizer (**203 checks**), ControllerPoseSmoothing (**215 checks**), and PVR pose conversion (**all tests passed**). These are automated/source-level checks only and do not replace the hardware capture above.
 
