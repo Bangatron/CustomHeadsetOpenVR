@@ -83,6 +83,24 @@ static inline double EffectiveMinCutoff(const ChannelParams& channel, const Devi
 	return channel.minCutoffHz / std::max(0.05, device.intensity);
 }
 
+DeviceParams ControllerParamsForSensitivity(double sensitivity) {
+	DeviceParams params;
+	params.enable = true;
+	const double value = Finite(sensitivity) ? (sensitivity < 0.0 ? 0.0 : (sensitivity > 100.0 ? 100.0 : sensitivity)) : 0.0;
+	const bool lowerHalf = value <= 50.0;
+	const double t = lowerHalf ? value / 50.0 : (value - 50.0) / 50.0;
+	const auto interpolate = [t](double start, double end) { return start + (end - start) * t; };
+	params.pos.filter = params.rot.filter = true;
+	params.pos.minCutoffHz = interpolate(lowerHalf ? 2.5 : 1.5, lowerHalf ? 1.5 : 0.8);
+	params.pos.beta = interpolate(lowerHalf ? 60.0 : 50.0, lowerHalf ? 50.0 : 30.0);
+	params.pos.derivativeCutoffHz = 3.0;
+	params.rot.minCutoffHz = interpolate(lowerHalf ? 3.0 : 2.0, lowerHalf ? 2.0 : 1.0);
+	params.rot.beta = interpolate(lowerHalf ? 6.0 : 5.0, lowerHalf ? 5.0 : 3.0);
+	params.rot.derivativeCutoffHz = 3.0;
+	params.filterVelocity = true;
+	return params;
+}
+
 double PositionOutlierFloor(double strength) { return 0.30 * std::pow(0.1, Clamp(strength, 0.0, 1.0)); }
 double RotationOutlierFloor(double strength) { return 40.0 * (kPi / 180.0) * std::pow(0.1, Clamp(strength, 0.0, 1.0)); }
 

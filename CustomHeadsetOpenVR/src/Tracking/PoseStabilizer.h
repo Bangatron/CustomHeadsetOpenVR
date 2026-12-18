@@ -71,6 +71,8 @@ struct DeviceParams {
 	bool validateVelocity = true;
 };
 
+DeviceParams ControllerParamsForSensitivity(double sensitivity);
+
 struct StabilizerParams {
 	// Master switch. When false everything is passed through unchanged.
 	bool enable = false;

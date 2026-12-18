@@ -2013,6 +2013,15 @@ static void TestLegacySettingsMigration() {
 static void TestControllerSmoothingContract() {
 	Header("Controller-only temporal smoothing contract");
 	DeviceParams params = ControllerParams();
+	const DeviceParams light = ControllerParamsForSensitivity(0.0);
+	const DeviceParams medium = ControllerParamsForSensitivity(50.0);
+	const DeviceParams strong = ControllerParamsForSensitivity(100.0);
+	CHECK(light.enable && light.pos.minCutoffHz == 2.5 && light.pos.beta == 60.0 && light.rot.minCutoffHz == 3.0 && light.rot.beta == 6.0,
+		"lowest sensitivity must enable filtering with the recognized light anchor");
+	CHECK(medium.enable && medium.pos.minCutoffHz == 1.5 && medium.pos.beta == 50.0 && medium.rot.minCutoffHz == 2.0 && medium.rot.beta == 5.0,
+		"midpoint sensitivity must enable filtering with the recognized medium anchor");
+	CHECK(strong.enable && strong.pos.minCutoffHz == 0.8 && strong.pos.beta == 30.0 && strong.rot.minCutoffHz == 1.0 && strong.rot.beta == 3.0,
+		"highest sensitivity must enable filtering with the recognized strong anchor");
 	params.maxPredictionSec = 0.0;
 	params.pos.outlierStrength = params.rot.outlierStrength = 0.0;
 	params.pos.beta = 5.0;

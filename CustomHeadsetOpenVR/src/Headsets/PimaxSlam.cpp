@@ -35,36 +35,6 @@ static bool s_positionFlagSeen[PoseStab::DeviceCount] = {};
 // Set by other threads (e.g. controller disconnect) to ask the tracking thread to drop the filter state.
 static std::atomic<bool> s_poseStabilizerResetRequested[PoseStab::DeviceCount] = {};
 
-static double ClampD(double v, double lo, double hi) {
-	return v < lo ? lo : (v > hi ? hi : v);
-}
-
-static PoseStab::DeviceParams ToStabilizerDeviceParams(double sensitivity) {
-	PoseStab::DeviceParams p;
-	const double value = ClampD(sensitivity, 0.0, 100.0);
-	const double midpoint = value <= 50.0 ? value / 50.0 : (value - 50.0) / 50.0;
-	const bool lowerHalf = value <= 50.0;
-	const double posMinStart = lowerHalf ? 2.5 : 1.5;
-	const double posMinEnd = lowerHalf ? 1.5 : 0.8;
-	const double posBetaStart = lowerHalf ? 60.0 : 50.0;
-	const double posBetaEnd = lowerHalf ? 50.0 : 30.0;
-	const double rotMinStart = lowerHalf ? 3.0 : 2.0;
-	const double rotMinEnd = lowerHalf ? 2.0 : 1.0;
-	const double rotBetaStart = lowerHalf ? 6.0 : 5.0;
-	const double rotBetaEnd = lowerHalf ? 5.0 : 3.0;
-	const auto interpolate = [midpoint](double start, double end) { return start + (end - start) * midpoint; };
-	p.pos.filter = true;
-	p.pos.minCutoffHz = interpolate(posMinStart, posMinEnd);
-	p.pos.beta = interpolate(posBetaStart, posBetaEnd);
-	p.pos.derivativeCutoffHz = 3.0;
-	p.rot.filter = true;
-	p.rot.minCutoffHz = interpolate(rotMinStart, rotMinEnd);
-	p.rot.beta = interpolate(rotBetaStart, rotBetaEnd);
-	p.rot.derivativeCutoffHz = 3.0;
-	p.filterVelocity = true;
-	return p;
-}
-
 // Called at the top of every tracking loop iteration. Only does work when the config was reloaded.
 static void RefreshPoseStabilizerConfig() {
 	const uint32_t generation = driverConfigGeneration.load();
@@ -76,7 +46,7 @@ static void RefreshPoseStabilizerConfig() {
 		std::lock_guard<std::mutex> lock(driverConfigLock);
 		const PoseSmoothingConfig& c = driverConfig.poseSmoothing;
 		params.enable = c.enable;
-		const PoseStab::DeviceParams controller = ToStabilizerDeviceParams(c.sensitivity);
+		const PoseStab::DeviceParams controller = PoseStab::ControllerParamsForSensitivity(c.sensitivity);
 		params.device[PoseStab::DeviceLeftController] = controller;
 		params.device[PoseStab::DeviceRightController] = controller;
 	}
