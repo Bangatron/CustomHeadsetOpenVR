@@ -95,6 +95,51 @@ static void TestHmdAndDisabledPassthrough() {
 		"disabled smoothing must preserve the complete corrected tracking pose exactly");
 }
 
+static void TestRuntimeSettingsRefreshWithoutRestart() {
+	PoseStabilizer stabilizer;
+	uint32_t appliedGeneration = UINT32_MAX;
+	CHECK(RefreshControllerPoseSmoothingConfig(stabilizer, false, 20.0, 0, appliedGeneration),
+		"initial settings generation should initialize the running stabilizer");
+	CHECK(!RefreshControllerPoseSmoothingConfig(stabilizer, false, 20.0, 0, appliedGeneration),
+		"an unchanged generation should not reapply settings");
+
+	CHECK(RefreshControllerPoseSmoothingConfig(stabilizer, true, 10.0, 1, appliedGeneration),
+		"enabling smoothing should refresh the running stabilizer");
+	CHECK(stabilizer.GetParams().enable, "the running stabilizer should observe smoothing enabled");
+	const double lowerSensitivityCutoff = stabilizer.GetParams().device[DeviceLeftController].pos.minCutoffHz;
+
+	vr::DriverPose_t first = MakeDriverPose(0.0, 0.0);
+	vr::DriverPose_t second = MakeDriverPose(1.0, 0.0);
+	ApplyControllerPoseSmoothing(stabilizer, DeviceLeftController, 0.1, first);
+	ApplyControllerPoseSmoothing(stabilizer, DeviceLeftController, 0.11, second);
+	CHECK(second.vecPosition[0] > 0.0 && second.vecPosition[0] < 1.0,
+		"controller poses should be filtered after the live enable update");
+
+	CHECK(RefreshControllerPoseSmoothingConfig(stabilizer, true, 100.0, 2, appliedGeneration),
+		"sensitivity changes should refresh the running stabilizer");
+	CHECK(stabilizer.GetParams().device[DeviceLeftController].pos.minCutoffHz != lowerSensitivityCutoff,
+		"the live sensitivity update should change the applied filter parameters");
+	CHECK(stabilizer.GetParams().device[DeviceRightController].pos.minCutoffHz != lowerSensitivityCutoff,
+		"the live sensitivity update should apply to both controller histories");
+	CHECK(!RefreshControllerPoseSmoothingConfig(stabilizer, true, 100.0, 2, appliedGeneration),
+		"re-reading an unchanged settings generation should leave runtime parameters alone");
+	CHECK(RefreshControllerPoseSmoothingConfig(stabilizer, true, 100.0, 3, appliedGeneration),
+		"a later unrelated settings change should refresh from the complete current smoothing config");
+	CHECK(stabilizer.GetParams().enable &&
+		stabilizer.GetParams().device[DeviceLeftController].pos.minCutoffHz == stabilizer.GetParams().device[DeviceRightController].pos.minCutoffHz,
+		"an unrelated update should preserve the enabled setting and sensitivity for both controllers");
+
+	CHECK(RefreshControllerPoseSmoothingConfig(stabilizer, false, 100.0, 4, appliedGeneration),
+		"disabling smoothing should refresh the running stabilizer");
+	CHECK(!stabilizer.GetParams().enable, "the running stabilizer should observe smoothing disabled");
+	vr::DriverPose_t passthrough = MakeDriverPose(0.123456789, 0.71);
+	const vr::DriverPose_t original = passthrough;
+	CHECK(!ApplyControllerPoseSmoothing(stabilizer, DeviceLeftController, 0.12, passthrough),
+		"a live disable update should take effect on the next controller pose");
+	CHECK(std::memcmp(&original, &passthrough, sizeof(passthrough)) == 0,
+		"live-disabled controller poses should pass through unchanged");
+}
+
 static void TestCurrentValidityLossAndRecovery() {
 	PoseStabilizer stabilizer;
 	stabilizer.SetParams(MakeParams());
@@ -200,6 +245,7 @@ static void TestDisconnectReset() {
 
 int main() {
 	TestHmdAndDisabledPassthrough();
+	TestRuntimeSettingsRefreshWithoutRestart();
 	TestCurrentValidityLossAndRecovery();
 	TestDriverPoseMetadataAndModelTransformsPreserved();
 	TestIndependentControllerState();

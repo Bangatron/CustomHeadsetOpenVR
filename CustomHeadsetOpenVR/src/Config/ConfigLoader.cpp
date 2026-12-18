@@ -551,11 +551,7 @@ void ConfigLoader::ParseConfig(){
 			const json& smoothing = data["poseSmoothing"];
 			PoseSmoothingConfig& poseSmoothing = newConfig.poseSmoothing;
 			if (smoothing.contains("sensitivity")) {
-				if (smoothing["enable"].is_boolean()) poseSmoothing.enable = smoothing["enable"].get<bool>();
-				if (smoothing["sensitivity"].is_number()) {
-					const double sensitivity = smoothing["sensitivity"].get<double>();
-					poseSmoothing.sensitivity = sensitivity < 0.0 ? 0.0 : (sensitivity > 100.0 ? 100.0 : sensitivity);
-				}
+				parsePoseSmoothingConfig(smoothing, poseSmoothing);
 			} else {
 				const PoseSmoothingMigration::Settings migrated = PoseSmoothingMigration::Migrate(readLegacyPoseSmoothing(smoothing));
 				poseSmoothing.enable = migrated.enable;

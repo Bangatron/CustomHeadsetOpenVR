@@ -47,15 +47,12 @@ static void RefreshPoseStabilizerConfig() {
 		smoothingConfig = driverConfig.poseSmoothing;
 		generation = driverConfigGeneration.load(std::memory_order_relaxed);
 	}
-	if (generation == s_poseStabilizerConfigGeneration) return;
-
-	PoseStab::StabilizerParams params;
-	params.enable = smoothingConfig.enable;
-	const PoseStab::DeviceParams controllerParams = PoseStab::ControllerParamsForSensitivity(smoothingConfig.sensitivity);
-	params.device[PoseStab::DeviceLeftController] = controllerParams;
-	params.device[PoseStab::DeviceRightController] = controllerParams;
-	s_poseStabilizer.SetParams(params);
-	s_poseStabilizerConfigGeneration = generation;
+	PoseStab::RefreshControllerPoseSmoothingConfig(
+		s_poseStabilizer,
+		smoothingConfig.enable,
+		smoothingConfig.sensitivity,
+		generation,
+		s_poseStabilizerConfigGeneration);
 }
 
 static void ResetRequestedControllerFilters() {

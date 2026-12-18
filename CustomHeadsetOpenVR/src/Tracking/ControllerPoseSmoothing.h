@@ -2,8 +2,27 @@
 
 #include "PoseStabilizer.h"
 #include <openvr_driver.h>
+#include <cstdint>
 
 namespace PoseStab {
+
+inline bool RefreshControllerPoseSmoothingConfig(
+	PoseStabilizer& stabilizer,
+	bool enabled,
+	double sensitivity,
+	uint32_t generation,
+	uint32_t& appliedGeneration) {
+	if (generation == appliedGeneration) return false;
+
+	StabilizerParams params;
+	params.enable = enabled;
+	const DeviceParams controllerParams = ControllerParamsForSensitivity(sensitivity);
+	params.device[DeviceLeftController] = controllerParams;
+	params.device[DeviceRightController] = controllerParams;
+	stabilizer.SetParams(params);
+	appliedGeneration = generation;
+	return true;
+}
 
 inline bool ApplyControllerPoseSmoothing(PoseStabilizer& stabilizer, int device, double sampleTime, vr::DriverPose_t& pose) {
 	if (device != DeviceLeftController && device != DeviceRightController) return false;

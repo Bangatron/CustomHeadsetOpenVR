@@ -64,3 +64,25 @@ test('native-facing settings persistence writes a complete snapshot for reloads'
     assert.ok(Object.hasOwn(persisted, category), `native settings snapshot omitted ${category}`);
   }
 });
+
+test('consecutive updates across settings categories retain the live GUI state and complete snapshot', () => {
+  const defaults = makeSettings();
+  const state = makeSettings();
+  state.dreamAir.enable = true;
+  state.poseSmoothing = { enable: true, sensitivity: 35 };
+
+  for (const category of categories) {
+    if (typeof state[category] === 'object') state[category].marker = (state[category].marker ?? 0) + 1;
+    else state[category] = true;
+
+    const snapshot = prepareSettingsSave(state, defaults, value => value, true);
+    const persisted = JSON.parse(JSON.stringify(snapshot.persistedValue));
+    assert.equal(snapshot.stateValue.dreamAir.enable, true, `GUI state lost Dream Air while updating ${category}`);
+    assert.equal(persisted.dreamAir.enable, true, `persisted settings lost Dream Air while updating ${category}`);
+    assert.equal(persisted.poseSmoothing.enable, true, `smoothing enable changed while updating ${category}`);
+    assert.equal(persisted.poseSmoothing.sensitivity, 35, `smoothing sensitivity changed while updating ${category}`);
+    for (const savedCategory of categories) {
+      assert.ok(Object.hasOwn(persisted, savedCategory), `snapshot after ${category} omitted ${savedCategory}`);
+    }
+  }
+});
