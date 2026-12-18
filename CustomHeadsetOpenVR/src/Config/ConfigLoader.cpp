@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <chrono>
 #include "nlohmann/json.hpp"
+#include "PoseSmoothingMigration.h"
 #include "../Driver/DriverLog.h"
 #include "ConfigSocketServer.h"
 #include "../Distortion/DistortionProfileConstructor.h"
@@ -211,6 +212,59 @@ void parseBaseHeadsetConfig(json headsetData, Config::BaseHeadsetConfig& headset
 			pimaxConfig->pimaxLegacyHandTrackingInput = headsetData["pimaxLegacyHandTrackingInput"].get<bool>();
 		}
 	}
+}
+
+static PoseSmoothingMigration::LegacyController readLegacyController(const json& smoothing, const char* key) {
+	PoseSmoothingMigration::LegacyController controller;
+	if (!smoothing.contains(key) || !smoothing[key].is_object()) return controller;
+	const json& data = smoothing[key];
+	controller.present = true;
+	if (data.contains("enable") && data["enable"].is_boolean()) {
+		controller.enabledKnown = true;
+		controller.enabled = data["enable"].get<bool>();
+	}
+	if (data.contains("filterPosition") && data["filterPosition"].is_boolean()) {
+		controller.filterPositionKnown = true;
+		controller.filterPosition = data["filterPosition"].get<bool>();
+	}
+	if (data.contains("filterRotation") && data["filterRotation"].is_boolean()) {
+		controller.filterRotationKnown = true;
+		controller.filterRotation = data["filterRotation"].get<bool>();
+	}
+	if (data.contains("positionMinCutoffHz") && data["positionMinCutoffHz"].is_number()) {
+		controller.positionMinCutoffKnown = true;
+		controller.positionMinCutoff = data["positionMinCutoffHz"].get<double>();
+	}
+	if (data.contains("positionBeta") && data["positionBeta"].is_number()) {
+		controller.positionBetaKnown = true;
+		controller.positionBeta = data["positionBeta"].get<double>();
+	}
+	if (data.contains("rotationMinCutoffHz") && data["rotationMinCutoffHz"].is_number()) {
+		controller.rotationMinCutoffKnown = true;
+		controller.rotationMinCutoff = data["rotationMinCutoffHz"].get<double>();
+	}
+	if (data.contains("rotationBeta") && data["rotationBeta"].is_number()) {
+		controller.rotationBetaKnown = true;
+		controller.rotationBeta = data["rotationBeta"].get<double>();
+	}
+	return controller;
+}
+
+static PoseSmoothingMigration::LegacyConfig readLegacyPoseSmoothing(const json& smoothing) {
+	PoseSmoothingMigration::LegacyConfig legacy;
+	if (smoothing.contains("enable") && smoothing["enable"].is_boolean()) {
+		legacy.enabledKnown = true;
+		legacy.enabled = smoothing["enable"].get<bool>();
+	}
+	if (smoothing.contains("intensity") && smoothing["intensity"].is_number()) {
+		legacy.intensity = smoothing["intensity"].get<double>();
+	}
+	if (smoothing.contains("mode") && smoothing["mode"].is_string()) {
+		legacy.adaptiveMode = smoothing["mode"].get<std::string>() == "adaptive";
+	}
+	legacy.left = readLegacyController(smoothing, "leftController");
+	legacy.right = readLegacyController(smoothing, "rightController");
+	return legacy;
 }
 
 // Helper to free override data pointers in a vector of LighthouseOverride
@@ -494,6 +548,21 @@ void ConfigLoader::ParseConfig(){
 				newConfig.customShader.packedFoveationFoveaTransition = customShaderData["packedFoveationFoveaTransition"].get<double>();
 			}
 		}
+		if(data["poseSmoothing"].is_object()){
+			const json& smoothing = data["poseSmoothing"];
+			PoseSmoothingConfig& poseSmoothing = newConfig.poseSmoothing;
+			if (smoothing.contains("sensitivity")) {
+				if (smoothing["enable"].is_boolean()) poseSmoothing.enable = smoothing["enable"].get<bool>();
+				if (smoothing["sensitivity"].is_number()) {
+					const double sensitivity = smoothing["sensitivity"].get<double>();
+					poseSmoothing.sensitivity = sensitivity < 0.0 ? 0.0 : (sensitivity > 100.0 ? 100.0 : sensitivity);
+				}
+			} else {
+				const PoseSmoothingMigration::Settings migrated = PoseSmoothingMigration::Migrate(readLegacyPoseSmoothing(smoothing));
+				poseSmoothing.enable = migrated.enable;
+				poseSmoothing.sensitivity = migrated.sensitivity;
+			}
+		}
 		if(data["forceTracking"].is_boolean()){
 			newConfig.forceTracking = data["forceTracking"].get<bool>();
 		}
@@ -534,6 +603,7 @@ void ConfigLoader::ParseConfig(){
 			driverConfigOld = driverConfig;
 			driverConfig = newConfig;
 			freeLighthouseOverrides(oldConfig.lighthouseOverrides);
+			driverConfigGeneration++;
 		}
 		// wake the socket server event monitor so it sends the current state events to clients
 		configSocketServer.BroadcastStateEvents();
@@ -768,6 +838,10 @@ void ConfigLoader::WriteInfo(){
 					{"packedFoveationCellPadding", defaultSettings.customShader.packedFoveationCellPadding},
 					{"packedFoveationFoveaPadding", defaultSettings.customShader.packedFoveationFoveaPadding},
 					{"packedFoveationFoveaTransition", defaultSettings.customShader.packedFoveationFoveaTransition},
+				}},
+				{"poseSmoothing", {
+					{"enable", defaultSettings.poseSmoothing.enable},
+					{"sensitivity", defaultSettings.poseSmoothing.sensitivity},
 				}},
 				{"forceTracking", defaultSettings.forceTracking},
 				{"forceTrackingHeadsetOnly", defaultSettings.forceTrackingHeadsetOnly},
