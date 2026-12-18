@@ -4,6 +4,7 @@ import { exists, mkdir, readTextFile, watchImmediate, writeTextFile } from '@tau
 import { cleanJsonComments, DebouncedFileWriter, debouncedFileWriter, deepCopy, deepMerge } from '../helpers';
 import { debounceTime, delay, filter, Subject } from 'rxjs';
 import { AppSettingAccessor } from './AppSettingAccessor';
+import { prepareSettingsSave } from './settings-save';
 export enum FileReadErrorReason {
     NotExists = 'File not exists',
     ParsingFailed = 'Parsing failed'
@@ -24,6 +25,7 @@ export abstract class JsonSettingServiceBase<T> {
     public readFileError = this._readFileError.asReadonly();
     public defaults?: T;
     protected normalizeSettingValue(value: unknown): unknown { return value; }
+    protected includeDefaultsInPersistedSettings(): boolean { return false; }
     public get filePath() {
         return this._filePath;
     }
@@ -97,10 +99,13 @@ export abstract class JsonSettingServiceBase<T> {
 
     async save(values: T) {
         await this._initTask;
-        const normalized = this.normalizeSettingValue(values);
-        const copied = deepCopy(normalized, this.defaults ?? {});
-        const finalValue = this.normalizeSettingValue(copied);
-        this.debouncedFileWriter.save(JSON.stringify(finalValue, undefined, 4));
-        this._values.set(Object.assign({}, finalValue as T));
+        const snapshot = prepareSettingsSave(
+            values,
+            this.defaults,
+            value => this.normalizeSettingValue(value),
+            this.includeDefaultsInPersistedSettings()
+        );
+        this.debouncedFileWriter.save(JSON.stringify(snapshot.persistedValue, undefined, 4));
+        this._values.set(snapshot.stateValue);
     }
 }

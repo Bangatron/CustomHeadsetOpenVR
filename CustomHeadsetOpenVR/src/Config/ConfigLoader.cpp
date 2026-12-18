@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <chrono>
 #include "nlohmann/json.hpp"
+#include "ConfigJson.h"
 #include "PoseSmoothingMigration.h"
 #include "../Driver/DriverLog.h"
 #include "ConfigSocketServer.h"
@@ -38,9 +39,7 @@ std::string ConfigLoader::GetConfigFolder(){
 }
 
 void parseBaseHeadsetConfig(json headsetData, Config::BaseHeadsetConfig& headsetConfig){
-	if(headsetData["enable"].is_boolean()){
-		headsetConfig.enable = headsetData["enable"].get<bool>();
-	}
+	parseHeadsetEnable(headsetData, headsetConfig.enable);
 	if(headsetData["displayName"].is_string()){
 		headsetConfig.displayName = headsetData["displayName"].get<std::string>();
 	}

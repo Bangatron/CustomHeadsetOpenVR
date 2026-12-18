@@ -34,6 +34,7 @@ export class DriverSettingService extends JsonSettingServiceBase<Settings> {
     const settings = value as Settings;
     return { ...settings, poseSmoothing: normalizePoseSmoothingSettings(settings.poseSmoothing) };
   }
+  protected override includeDefaultsInPersistedSettings(): boolean { return true; }
   protected override async init() {
     await super.init();
     await this.listDistortionProfiles();

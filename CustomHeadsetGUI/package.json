@@ -12,7 +12,8 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "tauri": "tauri",
-    "test:smoothing": "node generate-env.js && tsc -p tsconfig.app.json --noEmit && node tests/build.mjs && node --test tests/smoothing-profiles.test.mjs tests/smoothing-component.test.mjs"
+    "test:smoothing": "node generate-env.js && tsc -p tsconfig.app.json --noEmit && node tests/build.mjs && node --test tests/smoothing-profiles.test.mjs tests/smoothing-component.test.mjs tests/settings-persistence.test.mjs",
+    "test:settings": "node generate-env.js && tsc -p tsconfig.app.json --noEmit && node tests/build.mjs && node --test tests/settings-persistence.test.mjs"
   },
   "private": true,
   "dependencies": {

@@ -9,3 +9,5 @@ add_executable(ControllerPoseSmoothingTests
 	ControllerPoseSmoothingTests.cpp
 	../CustomHeadsetOpenVR/src/Tracking/PoseStabilizer.cpp)
 target_include_directories(ControllerPoseSmoothingTests PRIVATE ../ThirdParty/openvr/headers)
+add_executable(ConfigPersistenceTests ConfigPersistenceTests.cpp)
+target_include_directories(ConfigPersistenceTests PRIVATE ../ThirdParty/json/include)

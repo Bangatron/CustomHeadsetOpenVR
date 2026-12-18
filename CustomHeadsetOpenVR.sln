@@ -13,6 +13,8 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "PoseStabilizerTests", "Test
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ControllerPoseSmoothingTests", "Tests\ControllerPoseSmoothingTests.vcxproj", "{B8098EE3-251E-4D0A-8478-964F482F45B6}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ConfigPersistenceTests", "Tests\ConfigPersistenceTests.vcxproj", "{D89F488D-44DF-4A69-B8D7-C8C324D1AF99}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Release|x64 = Release|x64
@@ -51,6 +53,12 @@ Global
 		{B8098EE3-251E-4D0A-8478-964F482F45B6}.Debug|x64.ActiveCfg = Debug|x64
 		{B8098EE3-251E-4D0A-8478-964F482F45B6}.Debug|x64.Build.0 = Debug|x64
 		{B8098EE3-251E-4D0A-8478-964F482F45B6}.Debug|x86.ActiveCfg = Debug|x64
+		{D89F488D-44DF-4A69-B8D7-C8C324D1AF99}.Release|x64.ActiveCfg = Release|x64
+		{D89F488D-44DF-4A69-B8D7-C8C324D1AF99}.Release|x64.Build.0 = Release|x64
+		{D89F488D-44DF-4A69-B8D7-C8C324D1AF99}.Release|x86.ActiveCfg = Release|x64
+		{D89F488D-44DF-4A69-B8D7-C8C324D1AF99}.Debug|x64.ActiveCfg = Debug|x64
+		{D89F488D-44DF-4A69-B8D7-C8C324D1AF99}.Debug|x64.Build.0 = Debug|x64
+		{D89F488D-44DF-4A69-B8D7-C8C324D1AF99}.Debug|x86.ActiveCfg = Debug|x64
 		{F142A341-5EE0-442D-A15F-98AE9B48DBAE}.Debug|x86.ActiveCfg = Debug|Win32
 		{F142A341-5EE0-442D-A15F-98AE9B48DBAE}.Debug|x86.Build.0 = Debug|Win32
 	EndGlobalSection

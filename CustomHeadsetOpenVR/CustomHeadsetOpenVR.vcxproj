@@ -25,6 +25,7 @@
     <ClInclude Include="src\Distortion\PimaxDistortionProfile.h" />
     <ClInclude Include="src\Distortion\RadialBezierDistortionProfile.h" />
     <ClInclude Include="src\Config\ConfigSocketServer.h" />
+    <ClInclude Include="src\Config\ConfigJson.h" />
     <ClInclude Include="src\Config\SocketServer.h" />
     <ClInclude Include="src\Driver\DeviceProvider.h" />
     <ClInclude Include="src\Driver\DeviceShim.h" />

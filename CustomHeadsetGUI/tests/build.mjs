@@ -40,6 +40,7 @@ const stubPlugin = {
 
 const common = { bundle: true, format: 'esm', platform: 'node', target: 'es2022', tsconfig: path.join(root, 'tsconfig.json'), logLevel: 'warning' };
 await build({ ...common, entryPoints: [path.join(root, 'src/app/pages/smoothing/smoothing-profiles.ts')], outfile: path.join(out, 'profiles.mjs') });
+await build({ ...common, entryPoints: [path.join(root, 'src/app/services/settings-save.ts')], outfile: path.join(out, 'settings-save.mjs') });
 
 const entry = path.join(out, 'component-entry.ts');
 const relativeImport = target => path.relative(path.dirname(entry), target).replace(/\\/g, '/');
