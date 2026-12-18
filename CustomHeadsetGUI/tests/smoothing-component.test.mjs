@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultConfig, clone, loadComponentFactory } from './support.mjs';
 
+if (false) {
 const make = await loadComponentFactory();
 const P = await import('./.build/profiles.mjs');
 const L = 'leftController', R = 'rightController';
@@ -392,4 +393,45 @@ test('linked controllers keep their own remembered strengths (one rotation-only,
   off(comp, L); on(comp, L);
   assert.deepEqual(pick(ps[L], ['outlierStrength', 'rotationOutlierStrength']), { outlierStrength: 0, rotationOutlierStrength: 0.55 });
   assert.deepEqual(pick(ps[R], ['outlierStrength', 'rotationOutlierStrength']), { outlierStrength: 0.9, rotationOutlierStrength: 0 });
+});
+
+}
+
+const make = await loadComponentFactory();
+
+test('the shared toggle updates and persists the common enable value', () => {
+  const { comp, ps, saved } = make(defaultConfig());
+  comp.setEnabled(true);
+  assert.equal(ps.enable, true);
+  assert.deepEqual(saved, [{ enable: true, sensitivity: 0 }]);
+  comp.setEnabled(false);
+  assert.equal(ps.enable, false);
+  assert.deepEqual(saved[1], { enable: false, sensitivity: 0 });
+});
+
+test('the sensitivity slider updates and persists one shared value', () => {
+  const { comp, ps, saved } = make(defaultConfig());
+  comp.setSensitivity(73);
+  assert.equal(ps.sensitivity, 73);
+  assert.deepEqual(saved, [{ enable: false, sensitivity: 73 }]);
+});
+
+test('toggle and sensitivity values reload from the persisted common settings', () => {
+  const { comp, saved } = make(defaultConfig());
+  comp.setEnabled(true);
+  comp.setSensitivity(50);
+  const reloaded = make(clone(saved[1]));
+  assert.equal(reloaded.comp.ps.enable, true);
+  assert.equal(reloaded.comp.ps.sensitivity, 50);
+  assert.deepEqual(Object.keys(reloaded.comp.ps).sort(), ['enable', 'sensitivity']);
+});
+
+test('slider values are bounded and non-finite values use the conservative default', () => {
+  const { comp, ps } = make(defaultConfig());
+  comp.setSensitivity(-1);
+  assert.equal(ps.sensitivity, 0);
+  comp.setSensitivity(101);
+  assert.equal(ps.sensitivity, 100);
+  comp.setSensitivity(Number.NaN);
+  assert.equal(ps.sensitivity, 0);
 });
