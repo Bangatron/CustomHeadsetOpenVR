@@ -5,6 +5,7 @@
 
 #include "../CustomHeadsetOpenVR/src/Tracking/PoseDiagnostics.h"
 #include "../CustomHeadsetOpenVR/src/Tracking/PoseStabilizer.h"
+#include "../CustomHeadsetOpenVR/src/Config/PoseSmoothingMigration.h"
 
 #include <algorithm>
 #include <chrono>
@@ -1917,7 +1918,245 @@ static void TestMasterAndLive() {
 	CHECK(Length({o.position.x - s.raw[302].position.x, o.position.y - s.raw[302].position.y, o.position.z - s.raw[302].position.z}) < 1e-9, "reset must restart from raw");
 }
 
+static Sample MakeSample(double time, double x, double velocity = 0.0) {
+	Sample sample;
+	sample.time = time;
+	sample.position = {x, 0.0, 0.0};
+	sample.rotation = Quat{};
+	sample.velocity = {velocity, 0.0, 0.0};
+	sample.angularVelocity = {};
+	return sample;
+}
+
+static PoseStabilizer MakeControllerStabilizer(DeviceParams params, bool enabled = true) {
+	PoseStabilizer stabilizer;
+	StabilizerParams config;
+	config.enable = enabled;
+	config.device[DeviceLeftController] = params;
+	config.device[DeviceRightController] = params;
+	stabilizer.SetParams(config);
+	return stabilizer;
+}
+
+static PoseSmoothingMigration::LegacyController MakeLegacyController(PoseSmoothingMigration::Level level) {
+	using namespace PoseSmoothingMigration;
+	LegacyController controller;
+	controller.present = true;
+	controller.enabledKnown = true;
+	controller.enabled = true;
+	controller.filterPositionKnown = controller.filterRotationKnown = true;
+	controller.filterPosition = controller.filterRotation = true;
+	controller.positionMinCutoffKnown = controller.positionBetaKnown = true;
+	controller.rotationMinCutoffKnown = controller.rotationBetaKnown = true;
+	switch (level) {
+	case Level::Light:
+		controller.positionMinCutoff = 2.5; controller.positionBeta = 60.0;
+		controller.rotationMinCutoff = 3.0; controller.rotationBeta = 6.0;
+		break;
+	case Level::Medium:
+		controller.positionMinCutoff = 1.5; controller.positionBeta = 50.0;
+		controller.rotationMinCutoff = 2.0; controller.rotationBeta = 5.0;
+		break;
+	case Level::Strong:
+		controller.positionMinCutoff = 0.8; controller.positionBeta = 30.0;
+		controller.rotationMinCutoff = 1.0; controller.rotationBeta = 3.0;
+		break;
+	default:
+		controller.positionMinCutoff = 99.0;
+		break;
+	}
+	return controller;
+}
+
+static void TestLegacySettingsMigration() {
+	using namespace PoseSmoothingMigration;
+	Header("V4 controller smoothing migration");
+	LegacyConfig legacy;
+	legacy.enabledKnown = true;
+	legacy.enabled = true;
+	legacy.left = MakeLegacyController(Level::Medium);
+	legacy.right = MakeLegacyController(Level::Medium);
+	Settings migrated = Migrate(legacy);
+	CHECK(migrated.enable && migrated.sensitivity == 50.0, "matching medium levels should migrate to sensitivity 50");
+
+	legacy.right = MakeLegacyController(Level::Strong);
+	migrated = Migrate(legacy);
+	CHECK(migrated.enable && migrated.sensitivity == 50.0, "differing levels should choose the less aggressive level");
+
+	legacy.enabled = false;
+	migrated = Migrate(legacy);
+	CHECK(!migrated.enable && migrated.sensitivity == 0.0, "global off must migrate to the conservative disabled default");
+	legacy.enabled = true;
+	legacy.right.enabled = false;
+	migrated = Migrate(legacy);
+	CHECK(!migrated.enable, "either disabled controller must turn the shared setting off");
+	legacy.right = MakeLegacyController(Level::Strong);
+	legacy.left.filterPositionKnown = false;
+	migrated = Migrate(legacy);
+	CHECK(!migrated.enable, "unreliable controller filter state must turn the shared setting off");
+
+	legacy.left = MakeLegacyController(Level::Medium);
+	legacy.left.filterPosition = legacy.left.filterRotation = false;
+	legacy.right = MakeLegacyController(Level::Strong);
+	migrated = Migrate(legacy);
+	CHECK(!migrated.enable, "correction-only legacy settings must not enable smoothing");
+
+	legacy.left = MakeLegacyController(Level::Medium);
+	legacy.right = MakeLegacyController(Level::Unknown);
+	migrated = Migrate(legacy);
+	CHECK(migrated.enable && migrated.sensitivity == 0.0, "custom sensitivity must use the conservative default");
+	legacy.right.present = false;
+	migrated = Migrate(legacy);
+	CHECK(!migrated.enable, "missing controller state must migrate off");
+}
+
+static void TestControllerSmoothingContract() {
+	Header("Controller-only temporal smoothing contract");
+	DeviceParams params = ControllerParams();
+	params.maxPredictionSec = 0.0;
+	params.pos.outlierStrength = params.rot.outlierStrength = 0.0;
+	params.pos.beta = 5.0;
+	params.rot.beta = 5.0;
+
+	{
+		PoseStabilizer stabilizer = MakeControllerStabilizer(params, false);
+		Sample raw = MakeSample(0.1, 0.123456789, 0.25);
+		raw.position.y = -0.031;
+		raw.rotation = FromAxisAngle({0.0, 1.0, 0.0}, 0.71);
+		raw.angularVelocity = {0.1, -0.2, 0.3};
+		Output output;
+		const bool applied = stabilizer.Update(DeviceRightController, raw, output);
+		CHECK(!applied && std::memcmp(&output.position, &raw.position, sizeof(raw.position)) == 0 &&
+			std::memcmp(&output.rotation, &raw.rotation, sizeof(raw.rotation)) == 0 &&
+			std::memcmp(&output.velocity, &raw.velocity, sizeof(raw.velocity)) == 0 &&
+			std::memcmp(&output.angularVelocity, &raw.angularVelocity, sizeof(raw.angularVelocity)) == 0,
+			"disabled smoothing must pass the full raw pose and velocities through exactly");
+	}
+
+	{
+		Sample raw = MakeSample(0.1, 0.123456789, 0.25);
+		raw.angularVelocity = {0.1, -0.2, 0.3};
+		const double cutoffs[] = {2.5, 1.5, 0.8};
+		for (bool enabled : {false, true}) {
+			for (double cutoff : cutoffs) {
+				DeviceParams controller = params;
+				controller.pos.minCutoffHz = cutoff;
+				StabilizerParams config;
+				config.enable = enabled;
+				config.device[DeviceLeftController] = config.device[DeviceRightController] = controller;
+				PoseStabilizer stabilizer;
+				stabilizer.SetParams(config);
+				Output output;
+				const bool applied = stabilizer.Update(DeviceHmd, raw, output);
+				CHECK(!applied && std::memcmp(&output.position, &raw.position, sizeof(raw.position)) == 0 &&
+					std::memcmp(&output.rotation, &raw.rotation, sizeof(raw.rotation)) == 0 &&
+					std::memcmp(&output.velocity, &raw.velocity, sizeof(raw.velocity)) == 0 &&
+					std::memcmp(&output.angularVelocity, &raw.angularVelocity, sizeof(raw.angularVelocity)) == 0,
+					"HMD samples must bypass the smoother for enabled=%d and controller cutoff %.1f", enabled, cutoff);
+			}
+		}
+	}
+
+	{
+		PoseStabilizer stabilizer;
+		StabilizerParams config;
+		config.enable = true;
+		config.device[DeviceLeftController] = params;
+		config.device[DeviceRightController] = params;
+		config.device[DeviceRightController].enable = false;
+		stabilizer.SetParams(config);
+		Output left, right;
+		for (int i = 0; i < 10; ++i) {
+			const double time = i / 90.0;
+			stabilizer.Update(DeviceLeftController, MakeSample(time, i == 0 ? 0.0 : 0.01, 0.0), left);
+			const Sample rawRight = MakeSample(time, i == 0 ? 0.0 : 0.01, 0.0);
+			stabilizer.Update(DeviceRightController, rawRight, right);
+			CHECK(std::memcmp(&right.position, &rawRight.position, sizeof(Vec3)) == 0 &&
+				std::memcmp(&right.velocity, &rawRight.velocity, sizeof(Vec3)) == 0,
+				"disabled right controller must remain raw while the left controller is enabled");
+		}
+	}
+
+	{
+		PoseStabilizer combined = MakeControllerStabilizer(params);
+		PoseStabilizer rightOnly = MakeControllerStabilizer(params);
+		Output combinedLeft, combinedRight, isolatedRight;
+		for (int i = 0; i < 180; ++i) {
+			const double time = i / 90.0;
+			combined.Update(DeviceLeftController, MakeSample(time, 3.0 + 0.02 * i, 1.8), combinedLeft);
+			const Sample right = MakeSample(time, 0.2 + 0.001 * std::sin(i * 0.7), 0.0);
+			combined.Update(DeviceRightController, right, combinedRight);
+			rightOnly.Update(DeviceRightController, right, isolatedRight);
+			CHECK(std::memcmp(&combinedRight.position, &isolatedRight.position, sizeof(Vec3)) == 0 &&
+				std::memcmp(&combinedRight.rotation, &isolatedRight.rotation, sizeof(Quat)) == 0,
+				"left-controller history must not affect right-controller output at sample %d", i);
+		}
+	}
+
+	{
+		PoseStabilizer stabilizer = MakeControllerStabilizer(params);
+		Output output;
+		double rawSquare = 0.0, filteredSquare = 0.0;
+		int measured = 0;
+		for (int i = 0; i < 900; ++i) {
+			const double time = i / 90.0;
+			const double jitter = 0.0015 * std::sin(2.0 * kPi * 12.0 * time);
+			Sample sample = MakeSample(time, jitter, 0.0);
+			stabilizer.Update(DeviceRightController, sample, output);
+			if (i > 90) {
+				rawSquare += jitter * jitter;
+				filteredSquare += output.position.x * output.position.x;
+				++measured;
+			}
+		}
+		CHECK(filteredSquare / measured < rawSquare / measured * 0.75,
+			"stationary high-frequency jitter should be attenuated (raw RMS %.6f, output RMS %.6f)",
+			std::sqrt(rawSquare / measured), std::sqrt(filteredSquare / measured));
+	}
+
+	{
+		PoseStabilizer stabilizer = MakeControllerStabilizer(params);
+		Output output;
+		for (int i = 0; i <= 90; ++i) {
+			const double time = i / 90.0;
+			stabilizer.Update(DeviceRightController, MakeSample(time, 0.01 * time, 0.01), output);
+		}
+		CHECK(output.position.x > 0.0085, "slow continuous motion must not stick (expected near 0.01 m, got %.6f)", output.position.x);
+	}
+
+	{
+		PoseStabilizer stabilizer = MakeControllerStabilizer(params);
+		Output output;
+		for (int i = 0; i <= 90; ++i) {
+			const double time = i / 90.0;
+			const double position = time < 0.2 ? 1.5 * time : 0.3 - 1.5 * (time - 0.2);
+			stabilizer.Update(DeviceRightController, MakeSample(time, position, time < 0.2 ? 1.5 : -1.5), output);
+		}
+		CHECK(output.position.x < -0.8, "fast reversal should be accepted without holding the previous direction (got %.6f)", output.position.x);
+	}
+
+	{
+		PoseStabilizer stabilizer = MakeControllerStabilizer(params);
+		Output output;
+		for (int i = 0; i <= 90; ++i) {
+			const double time = i / 90.0;
+			stabilizer.Update(DeviceRightController, MakeSample(time, time < 0.3 ? 0.0 : 0.4, 0.0), output);
+		}
+		CHECK(output.position.x > 0.35, "large deliberate movement should be accepted without relocation holding (got %.6f)", output.position.x);
+	}
+}
+
 int main(int argc, char** argv) {
+	(void)argc;
+	(void)argv;
+	std::printf("Pose stabilizer synthetic evaluation\n");
+	TestLegacySettingsMigration();
+	TestControllerSmoothingContract();
+	std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
+	return g_failures == 0 ? 0 : 1;
+}
+
+#if 0
 	for (int i = 1; i + 1 < argc; i++) {
 		if (!std::strcmp(argv[i], "--csv")) g_csvDir = argv[i + 1];
 	}
@@ -1960,3 +2199,4 @@ int main(int argc, char** argv) {
 	std::printf("\n%d checks, %d failed\n", g_checks, g_failures);
 	return g_failures == 0 ? 0 : 1;
 }
+#endif

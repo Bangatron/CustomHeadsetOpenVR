@@ -1,13 +1,26 @@
-# Pose stabilization for Pimax SLAM headsets (Dream Air)
+# Controller jitter smoothing
 
-Branch: `feature/dream-air-pose-stabilization`. This revision continues from commit `7b7ccaefc2808750386f2bd6a3bdccd9de70df37`
-(the first version, which built and ran on a Dream Air). See `Docs/ControllerDesyncInvestigation.md` for the investigation of the
-controller desync and the evidence still needed from hardware.
+## V4 legacy migration contract
 
-What this is, in one paragraph: optional tracking stabilization inside the existing native driver, configured from the **Smoothing**
-tab of the existing Tauri/Angular GUI. **Headset:** no continuous smoothing at all; only brief, physically implausible jumps are
-rejected. **Controllers:** moderate adaptive smoothing plus the same jump rejection. Everything is switchable and byte-identical to the
-unmodified driver when off.
+The reduced `poseSmoothing` schema contains only `enable` and `sensitivity` (0–100). This mapping is the contract for native and GUI
+migration; correction settings and headset settings are not inputs to the migration.
+
+| Legacy controller level | Legacy One Euro parameters (position min/beta; rotation min/beta) | New slider anchor |
+| --- | --- | ---: |
+| `light` | `2.5 / 60`; `3.0 / 6` | `0` |
+| `medium` | `1.5 / 50`; `2.0 / 5` | `50` |
+| `strong` | `0.8 / 30`; `1.0 / 3` | `100` |
+
+The new toggle is migrated on only when the legacy global `enable` is explicitly `true`, both controller objects are present, both
+device-level `enable` values are explicitly `true`, and each controller's position and rotation filter switches are known booleans
+with at least one of the two switches on. Missing or malformed state, a disabled controller, a global off value, or correction-only
+settings migrates to off. HMD configuration is ignored.
+
+When the toggle can be enabled, both controllers' continuous-filter parameters must exactly match one of the three recognized sets
+(including both channel switches on) to map sensitivity. Matching levels map to their anchors; if they differ, the lower/less
+aggressive level is selected. If either controller is custom, partial, or otherwise unrecognized, sensitivity uses the conservative
+`light` anchor (`0`). A persisted new-schema `sensitivity` key takes precedence over all legacy fields; legacy correction settings
+are never loaded into runtime parameters.
 
 ## 1. How poses flow in 1.3.1 (traced in the source)
 

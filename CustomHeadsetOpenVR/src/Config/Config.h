@@ -52,86 +52,10 @@ struct StationaryDimmingConfig{
 };
 
 
-// Config for filtering a single tracked device (headset or one controller) in the Pimax SLAM pose pipeline.
-// See Docs/PoseSmoothing.md and Tracking/PoseStabilizer.h for the meaning of the parameters.
-// The defaults of this struct are the headset defaults: no continuous smoothing, only rejection of transient tracking spikes.
-struct PoseSmoothingDeviceConfig{
-	// Device-level master switch (applies when the global poseSmoothing.enable is on). When false NOTHING is processed for this device: no
-	// filtering, no spike rejection, no tracking-loss prediction, no velocity validation. All other values of this device are kept but have no effect.
-	bool enable = true;
-	// smooth the position (continuous low-pass). Off = position is passed through unmodified, outlier rejection still works.
-	bool filterPosition = false;
-	// smooth the rotation (continuous low-pass). Off = rotation is passed through unmodified, outlier rejection still works.
-	bool filterRotation = false;
-	// One Euro minimum cutoff for position in Hz. Lower is steadier at rest but lags more during slow movement.
-	double positionMinCutoffHz = 4.0;
-	// One Euro speed coefficient for position. Higher removes the lag sooner when moving.
-	double positionBeta = 100.0;
-	// One Euro minimum cutoff for rotation in Hz
-	double rotationMinCutoffHz = 6.0;
-	// One Euro speed coefficient for rotation
-	double rotationBeta = 8.0;
-	// cutoff of the speed estimate in Hz
-	double derivativeCutoffHz = 3.0;
-	// Position spike rejection strength, 0 = off, 1 = strictest. A deviation from the predicted trajectory above
-	// 30 cm * 0.1^strength (0.7 = 6.0 cm, 0.8 = 4.8 cm, 0.9 = 3.8 cm) is not accepted immediately.
-	double outlierStrength = 0.8;
-	// Rotation spike rejection strength, same scale (40 deg * 0.1^strength: 0.7 = 8.0 deg, 0.8 = 6.3 deg). Negative = use outlierStrength.
-	double rotationOutlierStrength = 0.7;
-	// time in milliseconds an apparent jump has to persist before it is accepted as real movement
-	double outlierPersistMs = 100.0;
-	// maximum time in milliseconds to predict through a short tracking loss. 0 disables prediction. Ignored for the headset.
-	double maxPredictionMs = 0.0;
-	// time in milliseconds to blend back to the real pose after tracking loss or a persistent jump. Ignored for the headset.
-	double reacquireBlendMs = 100.0;
-	// also filter the velocities that SteamVR uses for its own pose prediction
-	bool filterVelocity = true;
-	// replace a device velocity that grossly disagrees with the motion of the poses (SteamVR extrapolates with it)
-	bool validateVelocity = true;
-};
-
-// Event-triggered diagnostics (ring buffer in memory, a window around each anomaly is written to <config folder>/diagnostics/).
-struct PoseDiagnosticsConfig{
-	// record and capture anomalies. Cheap: nothing is written per sample.
-	bool enable = true;
-	// maximum number of captured events per SteamVR session
-	int maxEvents = 40;
-	// milliseconds of data kept before / after an anomaly
-	double preMs = 400.0;
-	double postMs = 300.0;
-};
-
-// Config for stabilizing the pose of the headset and controllers of Pimax SLAM headsets (e.g. Dream Air).
-struct PoseSmoothingConfig{
-	// master switch, when false tracking is passed through completely unmodified
+// Shared controller pose smoothing settings. Sensitivity ranges from the light anchor (0) to strong (100).
+struct PoseSmoothingConfig {
 	bool enable = false;
-	// name of the last selected profile (off, dreamair, responsive, steady, custom). Only used by the GUI.
-	std::string preset = "dreamair";
-	// global strength multiplier for the filter cutoffs. 1 uses the parameters as configured. 0 = no processing at all.
-	double intensity = 1.0;
-	// adaptive (One Euro) or fixed (constant cutoff low-pass)
-	std::string mode = "adaptive";
-	// treat a simultaneous identical jump of the headset and controllers as a tracking space change (accepted only if it persists)
-	bool commonModeDetection = true;
-	// if the right controller should use the left controller's settings. Only used by the GUI.
-	bool linkControllers = true;
-	PoseSmoothingDeviceConfig hmd = {};
-	PoseSmoothingDeviceConfig leftController = {};
-	PoseSmoothingDeviceConfig rightController = {};
-	PoseDiagnosticsConfig diagnostics = {};
-	PoseSmoothingConfig(){
-		for(PoseSmoothingDeviceConfig* c : {&leftController, &rightController}){
-			c->filterPosition = true;
-			c->filterRotation = true;
-			c->positionMinCutoffHz = 1.5;
-			c->positionBeta = 50.0;
-			c->rotationMinCutoffHz = 2.0;
-			c->rotationBeta = 5.0;
-			c->outlierStrength = 0.8;
-			c->rotationOutlierStrength = 0.7;
-			c->outlierPersistMs = 50.0;
-		}
-	}
+	double sensitivity = 0.0;
 };
 
 struct CustomShaderConfig{

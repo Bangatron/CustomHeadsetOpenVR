@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <chrono>
 #include "nlohmann/json.hpp"
+#include "PoseSmoothingMigration.h"
 #include "../Driver/DriverLog.h"
 #include "ConfigSocketServer.h"
 #include "../Distortion/DistortionProfileConstructor.h"
@@ -213,44 +214,51 @@ void parseBaseHeadsetConfig(json headsetData, Config::BaseHeadsetConfig& headset
 	}
 }
 
-// Helper to free override data pointers in a vector of LighthouseOverride
-static void parsePoseSmoothingDevice(json& data, PoseSmoothingDeviceConfig& d){
-	if(!data.is_object()){ return; }
-	if(data["enable"].is_boolean()){ d.enable = data["enable"].get<bool>(); }
-	if(data["filterPosition"].is_boolean()){ d.filterPosition = data["filterPosition"].get<bool>(); }
-	if(data["filterRotation"].is_boolean()){ d.filterRotation = data["filterRotation"].get<bool>(); }
-	if(data["positionMinCutoffHz"].is_number()){ d.positionMinCutoffHz = data["positionMinCutoffHz"].get<double>(); }
-	if(data["positionBeta"].is_number()){ d.positionBeta = data["positionBeta"].get<double>(); }
-	if(data["rotationMinCutoffHz"].is_number()){ d.rotationMinCutoffHz = data["rotationMinCutoffHz"].get<double>(); }
-	if(data["rotationBeta"].is_number()){ d.rotationBeta = data["rotationBeta"].get<double>(); }
-	if(data["derivativeCutoffHz"].is_number()){ d.derivativeCutoffHz = data["derivativeCutoffHz"].get<double>(); }
-	if(data["outlierStrength"].is_number()){ d.outlierStrength = data["outlierStrength"].get<double>(); }
-	if(data["rotationOutlierStrength"].is_number()){ d.rotationOutlierStrength = data["rotationOutlierStrength"].get<double>(); }
-	if(data["validateVelocity"].is_boolean()){ d.validateVelocity = data["validateVelocity"].get<bool>(); }
-	if(data["outlierPersistMs"].is_number()){ d.outlierPersistMs = data["outlierPersistMs"].get<double>(); }
-	if(data["maxPredictionMs"].is_number()){ d.maxPredictionMs = data["maxPredictionMs"].get<double>(); }
-	if(data["reacquireBlendMs"].is_number()){ d.reacquireBlendMs = data["reacquireBlendMs"].get<double>(); }
-	if(data["filterVelocity"].is_boolean()){ d.filterVelocity = data["filterVelocity"].get<bool>(); }
+static PoseSmoothingMigration::LegacyController readLegacyController(const json& smoothing, const char* key) {
+	PoseSmoothingMigration::LegacyController controller;
+	if (!smoothing.contains(key) || !smoothing[key].is_object()) return controller;
+	const json& data = smoothing[key];
+	controller.present = true;
+	if (data.contains("enable") && data["enable"].is_boolean()) {
+		controller.enabledKnown = true;
+		controller.enabled = data["enable"].get<bool>();
+	}
+	if (data.contains("filterPosition") && data["filterPosition"].is_boolean()) {
+		controller.filterPositionKnown = true;
+		controller.filterPosition = data["filterPosition"].get<bool>();
+	}
+	if (data.contains("filterRotation") && data["filterRotation"].is_boolean()) {
+		controller.filterRotationKnown = true;
+		controller.filterRotation = data["filterRotation"].get<bool>();
+	}
+	if (data.contains("positionMinCutoffHz") && data["positionMinCutoffHz"].is_number()) {
+		controller.positionMinCutoffKnown = true;
+		controller.positionMinCutoff = data["positionMinCutoffHz"].get<double>();
+	}
+	if (data.contains("positionBeta") && data["positionBeta"].is_number()) {
+		controller.positionBetaKnown = true;
+		controller.positionBeta = data["positionBeta"].get<double>();
+	}
+	if (data.contains("rotationMinCutoffHz") && data["rotationMinCutoffHz"].is_number()) {
+		controller.rotationMinCutoffKnown = true;
+		controller.rotationMinCutoff = data["rotationMinCutoffHz"].get<double>();
+	}
+	if (data.contains("rotationBeta") && data["rotationBeta"].is_number()) {
+		controller.rotationBetaKnown = true;
+		controller.rotationBeta = data["rotationBeta"].get<double>();
+	}
+	return controller;
 }
 
-static ordered_json poseSmoothingDeviceInfo(const PoseSmoothingDeviceConfig& d){
-	return {
-		{"enable", d.enable},
-		{"filterPosition", d.filterPosition},
-		{"filterRotation", d.filterRotation},
-		{"positionMinCutoffHz", d.positionMinCutoffHz},
-		{"positionBeta", d.positionBeta},
-		{"rotationMinCutoffHz", d.rotationMinCutoffHz},
-		{"rotationBeta", d.rotationBeta},
-		{"derivativeCutoffHz", d.derivativeCutoffHz},
-		{"outlierStrength", d.outlierStrength},
-		{"rotationOutlierStrength", d.rotationOutlierStrength},
-		{"validateVelocity", d.validateVelocity},
-		{"outlierPersistMs", d.outlierPersistMs},
-		{"maxPredictionMs", d.maxPredictionMs},
-		{"reacquireBlendMs", d.reacquireBlendMs},
-		{"filterVelocity", d.filterVelocity},
-	};
+static PoseSmoothingMigration::LegacyConfig readLegacyPoseSmoothing(const json& smoothing) {
+	PoseSmoothingMigration::LegacyConfig legacy;
+	if (smoothing.contains("enable") && smoothing["enable"].is_boolean()) {
+		legacy.enabledKnown = true;
+		legacy.enabled = smoothing["enable"].get<bool>();
+	}
+	legacy.left = readLegacyController(smoothing, "leftController");
+	legacy.right = readLegacyController(smoothing, "rightController");
+	return legacy;
 }
 
 void freeLighthouseOverrides(std::vector<Config::LighthouseOverride>& overrides){
@@ -536,21 +544,16 @@ void ConfigLoader::ParseConfig(){
 		if(data["poseSmoothing"].is_object()){
 			json& ps = data["poseSmoothing"];
 			PoseSmoothingConfig& psc = newConfig.poseSmoothing;
-			if(ps["enable"].is_boolean()){ psc.enable = ps["enable"].get<bool>(); }
-			if(ps["preset"].is_string()){ psc.preset = ps["preset"].get<std::string>(); }
-			if(ps["intensity"].is_number()){ psc.intensity = ps["intensity"].get<double>(); }
-			if(ps["mode"].is_string()){ psc.mode = ps["mode"].get<std::string>(); }
-			if(ps["commonModeDetection"].is_boolean()){ psc.commonModeDetection = ps["commonModeDetection"].get<bool>(); }
-			if(ps["linkControllers"].is_boolean()){ psc.linkControllers = ps["linkControllers"].get<bool>(); }
-			parsePoseSmoothingDevice(ps["hmd"], psc.hmd);
-			parsePoseSmoothingDevice(ps["leftController"], psc.leftController);
-			parsePoseSmoothingDevice(ps["rightController"], psc.rightController);
-			if(ps["diagnostics"].is_object()){
-				json& dg = ps["diagnostics"];
-				if(dg["enable"].is_boolean()){ psc.diagnostics.enable = dg["enable"].get<bool>(); }
-				if(dg["maxEvents"].is_number()){ psc.diagnostics.maxEvents = dg["maxEvents"].get<int>(); }
-				if(dg["preMs"].is_number()){ psc.diagnostics.preMs = dg["preMs"].get<double>(); }
-				if(dg["postMs"].is_number()){ psc.diagnostics.postMs = dg["postMs"].get<double>(); }
+			if (ps.contains("sensitivity")) {
+				if (ps["enable"].is_boolean()) psc.enable = ps["enable"].get<bool>();
+				if (ps["sensitivity"].is_number()) {
+					const double sensitivity = ps["sensitivity"].get<double>();
+					psc.sensitivity = sensitivity < 0.0 ? 0.0 : (sensitivity > 100.0 ? 100.0 : sensitivity);
+				}
+			} else {
+				const PoseSmoothingMigration::Settings migrated = PoseSmoothingMigration::Migrate(readLegacyPoseSmoothing(ps));
+				psc.enable = migrated.enable;
+				psc.sensitivity = migrated.sensitivity;
 			}
 		}
 		if(data["forceTracking"].is_boolean()){
@@ -831,20 +834,7 @@ void ConfigLoader::WriteInfo(){
 				}},
 				{"poseSmoothing", {
 					{"enable", defaultSettings.poseSmoothing.enable},
-					{"preset", defaultSettings.poseSmoothing.preset},
-					{"intensity", defaultSettings.poseSmoothing.intensity},
-					{"mode", defaultSettings.poseSmoothing.mode},
-					{"commonModeDetection", defaultSettings.poseSmoothing.commonModeDetection},
-					{"linkControllers", defaultSettings.poseSmoothing.linkControllers},
-					{"hmd", poseSmoothingDeviceInfo(defaultSettings.poseSmoothing.hmd)},
-					{"leftController", poseSmoothingDeviceInfo(defaultSettings.poseSmoothing.leftController)},
-					{"rightController", poseSmoothingDeviceInfo(defaultSettings.poseSmoothing.rightController)},
-					{"diagnostics", {
-						{"enable", defaultSettings.poseSmoothing.diagnostics.enable},
-						{"maxEvents", defaultSettings.poseSmoothing.diagnostics.maxEvents},
-						{"preMs", defaultSettings.poseSmoothing.diagnostics.preMs},
-						{"postMs", defaultSettings.poseSmoothing.diagnostics.postMs},
-					}},
+					{"sensitivity", defaultSettings.poseSmoothing.sensitivity},
 				}},
 				{"forceTracking", defaultSettings.forceTracking},
 				{"forceTrackingHeadsetOnly", defaultSettings.forceTrackingHeadsetOnly},
