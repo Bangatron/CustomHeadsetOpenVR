@@ -7,6 +7,7 @@
 #include "../Helpers/PimaxHandTracking.h"
 #include "../Helpers/MiscHelper.h"
 #include "../Helpers/vr_blockqueue.h"
+#include "PvrPoseConversion.h"
 
 #include <DirectXMath.h>
 #include <filesystem>
@@ -17,6 +18,50 @@
 
 // Matches driver_aapvr.
 static constexpr uint64_t k_UniverseId = 30;
+
+static_assert(PvrPoseConversion::kOrientationTracked == pvrStatus_OrientationTracked);
+static_assert(PvrPoseConversion::kPositionTracked == pvrStatus_PositionTracked);
+
+static PvrPoseConversion::PoseSample ConvertPvrPose(const pvrPoseStatef& poseState) {
+	return {
+		poseState.StatusFlags,
+		{poseState.ThePose.Position.x, poseState.ThePose.Position.y, poseState.ThePose.Position.z},
+		{poseState.ThePose.Orientation.x, poseState.ThePose.Orientation.y, poseState.ThePose.Orientation.z, poseState.ThePose.Orientation.w},
+		{poseState.LinearVelocity.x, poseState.LinearVelocity.y, poseState.LinearVelocity.z},
+		{poseState.AngularVelocity.x, poseState.AngularVelocity.y, poseState.AngularVelocity.z},
+		poseState.TimeInSeconds
+	};
+}
+
+static vr::ETrackingResult ToOpenVrTrackingResult(PvrPoseConversion::TrackingResult result) {
+	switch (result) {
+	case PvrPoseConversion::TrackingResult::RotationOnly:
+		return vr::TrackingResult_Fallback_RotationOnly;
+	case PvrPoseConversion::TrackingResult::RunningOk:
+		return vr::TrackingResult_Running_OK;
+	default:
+		return vr::TrackingResult_Running_OutOfRange;
+	}
+}
+
+static void CopyPoseToDriverPose(const PvrPoseConversion::ConvertedPose& source, vr::DriverPose_t& destination) {
+	destination.poseIsValid = source.poseIsValid;
+	destination.result = ToOpenVrTrackingResult(source.result);
+	destination.vecPosition[0] = source.position.x;
+	destination.vecPosition[1] = source.position.y;
+	destination.vecPosition[2] = source.position.z;
+	destination.qRotation.x = source.orientation.x;
+	destination.qRotation.y = source.orientation.y;
+	destination.qRotation.z = source.orientation.z;
+	destination.qRotation.w = source.orientation.w;
+	destination.vecVelocity[0] = source.linearVelocity.x;
+	destination.vecVelocity[1] = source.linearVelocity.y;
+	destination.vecVelocity[2] = source.linearVelocity.z;
+	destination.vecAngularVelocity[0] = source.angularVelocity.x;
+	destination.vecAngularVelocity[1] = source.angularVelocity.y;
+	destination.vecAngularVelocity[2] = source.angularVelocity.z;
+	destination.poseTimeOffset = source.poseTimeOffset;
+}
 
 // A driver for Pimax Crystal controllers.
 class PimaxCrystalControllerDriver : public vr::ITrackedDeviceServerDriver {
@@ -57,8 +102,6 @@ public:
 			vr::VRProperties()->SetStringProperty(
 				container, vr::Prop_RenderModelName_String, renderModelPath.string().c_str());
 
-			XMMATRIX originToGrip = XMMatrixIdentity();
-
 			// SteamVR expects the pose at the origin of the render model.
 			// Retrieve the tip transform from the rendermodel, and reverse it.
 			const uint32_t length = vr::VRResources()->LoadSharedResource(
@@ -73,12 +116,12 @@ public:
 				const auto orientation = componentLocal["rotate_xyz"].get<std::vector<float>>();
 				const auto origin = componentLocal["origin"].get<std::vector<float>>();
 
-				poseOffset = XMMatrixRotationRollPitchYaw(
+				XMMATRIX modelFromDevice = XMMatrixRotationRollPitchYaw(
 					orientation[0] * 3.1415926f / 180,
 					orientation[1] * 3.1415926f / 180,
 					orientation[2] * 3.1415926f / 180);
-				poseOffset.r[3] = XMVectorSet(origin[0], origin[1], origin[2], 1.f);
-				poseOffset = XMMatrixInverse(nullptr, poseOffset);
+				modelFromDevice.r[3] = XMVectorSet(origin[0], origin[1], origin[2], 1.f);
+				poseOffset = PvrPoseConversion::InverseRigidTransform(modelFromDevice);
 			}
 			catch (std::exception& exc) {
 				DriverLog("Error parsing render model %s: %s", renderModel.c_str(), exc.what());
@@ -203,7 +246,7 @@ public:
 
 	void UpdateInputState(const pvrInputState& inputState) {
 		const auto pvrNow = PimaxCommon::GetPvrTime();
-		const auto side = role == vr::TrackedControllerRole_LeftHand ? 0 : 1;
+		const auto side = PvrPoseConversion::ControllerIndexForRole(role == vr::TrackedControllerRole_LeftHand);
 
 		if (deviceIndex != vr::k_unTrackedDeviceIndexInvalid) {
 			const vr::PropertyContainerHandle_t container =
@@ -267,41 +310,20 @@ public:
 		vr::DriverPose_t pose = {};
 		pose.qWorldFromDriverRotation.w = pose.qDriverFromHeadRotation.w = pose.qRotation.w = 1.0;
 		if (deviceIndex != vr::k_unTrackedDeviceIndexInvalid) {
-			isConnected = isConnected || (poseState.StatusFlags & pvrStatus_OrientationTracked);
-			pose.deviceIsConnected = isConnected;
-			pose.result = vr::TrackingResult_Running_OutOfRange;
+			const auto convertedPose = PvrPoseConversion::ConvertPose(ConvertPvrPose(poseState), isConnected, pvrNow);
+			isConnected = convertedPose.deviceIsConnected;
+			pose.deviceIsConnected = convertedPose.deviceIsConnected;
+			CopyPoseToDriverPose(convertedPose, pose);
 
 			if (isConnected) {
-				pose.vecPosition[0] = poseState.ThePose.Position.x;
-				pose.vecPosition[1] = poseState.ThePose.Position.y;
-				pose.vecPosition[2] = poseState.ThePose.Position.z;
-				pose.qRotation.x = poseState.ThePose.Orientation.x;
-				pose.qRotation.y = poseState.ThePose.Orientation.y;
-				pose.qRotation.z = poseState.ThePose.Orientation.z;
-				pose.qRotation.w = poseState.ThePose.Orientation.w;
-
-				pose.vecVelocity[0] = poseState.LinearVelocity.x;
-				pose.vecVelocity[1] = poseState.LinearVelocity.y;
-				pose.vecVelocity[2] = poseState.LinearVelocity.z;
-				pose.vecAngularVelocity[0] = poseState.AngularVelocity.x;
-				pose.vecAngularVelocity[1] = poseState.AngularVelocity.y;
-				pose.vecAngularVelocity[2] = poseState.AngularVelocity.z;
-
 				// Add the offset to align with the controller model.
-				DirectX::XMVECTOR position, orientation, scale;
-				DirectX::XMMatrixDecompose(&scale, &orientation, &position, poseOffset);
-				pose.vecDriverFromHeadTranslation[0] = DirectX::XMVectorGetX(position);
-				pose.vecDriverFromHeadTranslation[1] = DirectX::XMVectorGetY(position);
-				pose.vecDriverFromHeadTranslation[2] = DirectX::XMVectorGetZ(position);
-				pose.qDriverFromHeadRotation.x = DirectX::XMVectorGetX(orientation);
-				pose.qDriverFromHeadRotation.y = DirectX::XMVectorGetY(orientation);
-				pose.qDriverFromHeadRotation.z = DirectX::XMVectorGetZ(orientation);
-				pose.qDriverFromHeadRotation.w = DirectX::XMVectorGetW(orientation);
-
-				pose.poseTimeOffset = poseState.TimeInSeconds - pvrNow;
-
-				pose.poseIsValid = true;
-				pose.result = vr::TrackingResult_Running_OK;
+				pose.vecDriverFromHeadTranslation[0] = poseOffset.translation.x;
+				pose.vecDriverFromHeadTranslation[1] = poseOffset.translation.y;
+				pose.vecDriverFromHeadTranslation[2] = poseOffset.translation.z;
+				pose.qDriverFromHeadRotation.x = poseOffset.rotation.x;
+				pose.qDriverFromHeadRotation.y = poseOffset.rotation.y;
+				pose.qDriverFromHeadRotation.z = poseOffset.rotation.z;
+				pose.qDriverFromHeadRotation.w = poseOffset.rotation.w;
 			}
 			vr::VRServerDriverHost()->TrackedDevicePoseUpdated(deviceIndex, pose, sizeof(pose));
 		}
@@ -310,8 +332,10 @@ public:
 	void Disconnect() {
 		vr::DriverPose_t pose = {};
 		pose.qWorldFromDriverRotation.w = pose.qDriverFromHeadRotation.w = pose.qRotation.w = 1.0;
-		isConnected = false;
-		pose.result = vr::TrackingResult_Running_OutOfRange;
+		const auto disconnectedPose = PvrPoseConversion::DisconnectedPose();
+		isConnected = disconnectedPose.deviceIsConnected;
+		pose.deviceIsConnected = disconnectedPose.deviceIsConnected;
+		CopyPoseToDriverPose(disconnectedPose, pose);
 		vr::VRServerDriverHost()->TrackedDevicePoseUpdated(deviceIndex, pose, sizeof(pose));
 	}
 
@@ -341,7 +365,7 @@ private:
 	vr::VRInputComponentHandle_t components[ComponentCount] = {};
 	bool isConnected = false;
 
-	DirectX::XMMATRIX poseOffset = DirectX::XMMatrixIdentity();
+	PvrPoseConversion::RigidTransform poseOffset;
 };
 
 
@@ -605,7 +629,7 @@ void PimaxSlamDriver::PvrTrackingThread() {
 			pvr_getTrackingState(GetPvrSession(), pvrNow, &trackingState);
 		}
 		
-		if((trackingState.HeadPose.StatusFlags & 2) == 0 || trackingSinceTime == 0){
+		if((trackingState.HeadPose.StatusFlags & pvrStatus_PositionTracked) == 0 || trackingSinceTime == 0){
 			// reset whenever the headset is not in 6dof mode
 			trackingSinceTime = pvrNow;
 		}
@@ -624,30 +648,9 @@ void PimaxSlamDriver::PvrTrackingThread() {
 		{
 			vr::DriverPose_t pose = {};
 			pose.qWorldFromDriverRotation.w = pose.qDriverFromHeadRotation.w = pose.qRotation.w = 1.0;
+			CopyPoseToDriverPose(
+				PvrPoseConversion::ConvertPose(ConvertPvrPose(trackingState.HeadPose), true, pvrNow), pose);
 			pose.deviceIsConnected = true;
-			pose.result = vr::TrackingResult_Running_OutOfRange;
-			if (trackingState.HeadPose.StatusFlags & pvrStatus_OrientationTracked) {
-				pose.vecPosition[0] = trackingState.HeadPose.ThePose.Position.x;
-				pose.vecPosition[1] = trackingState.HeadPose.ThePose.Position.y;
-				pose.vecPosition[2] = trackingState.HeadPose.ThePose.Position.z;
-				pose.qRotation.x = trackingState.HeadPose.ThePose.Orientation.x;
-				pose.qRotation.y = trackingState.HeadPose.ThePose.Orientation.y;
-				pose.qRotation.z = trackingState.HeadPose.ThePose.Orientation.z;
-				pose.qRotation.w = trackingState.HeadPose.ThePose.Orientation.w;
-
-				pose.vecVelocity[0] = trackingState.HeadPose.LinearVelocity.x;
-				pose.vecVelocity[1] = trackingState.HeadPose.LinearVelocity.y;
-				pose.vecVelocity[2] = trackingState.HeadPose.LinearVelocity.z;
-
-				pose.vecAngularVelocity[0] = trackingState.HeadPose.AngularVelocity.x;
-				pose.vecAngularVelocity[1] = trackingState.HeadPose.AngularVelocity.y;
-				pose.vecAngularVelocity[2] = trackingState.HeadPose.AngularVelocity.z;
-
-				pose.poseTimeOffset = trackingState.HeadPose.TimeInSeconds - pvrNow;
-
-				pose.poseIsValid = true;
-				pose.result = vr::TrackingResult_Running_OK;
-			}
 			vr::VRServerDriverHost()->TrackedDevicePoseUpdated(deviceIndex, pose, sizeof(pose));
 		}
 
