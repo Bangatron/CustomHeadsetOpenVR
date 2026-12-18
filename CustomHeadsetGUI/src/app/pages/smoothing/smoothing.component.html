@@ -2,22 +2,23 @@
 @if (ps; as settings) {
   <div class="field">
     <div class="title">
-      <span i18n>Controller smoothing</span>
-      <span class="hint" i18n>Filters only the left and right controllers. The headset always stays on its original tracking path.</span>
+      <span i18n="@@controllerSmoothingLabel">Controller Smoothing</span>
+      <span class="hint" i18n="@@controllerSmoothingDescription">Reduces small, rapid tracking jitter on both controllers.</span>
     </div>
     <div class="control">
       <mat-slide-toggle
         [ngModel]="settings.enable"
         (ngModelChange)="setEnabled($event)"
-        aria-label="Controller smoothing">
+        aria-label="Controller Smoothing"
+        i18n-aria-label="@@controllerSmoothingLabel">
       </mat-slide-toggle>
     </div>
   </div>
 
   <div class="field" [class.disabled]="!settings.enable">
     <div class="title">
-      <span i18n>Jitter sensitivity</span>
-      <span class="hint" i18n>Higher values attenuate more small, fast fluctuations. Sustained movement, slow intent and quick reversals remain responsive; there is no movement deadzone.</span>
+      <span i18n="@@controllerSmoothingStrengthLabel">Smoothing Strength</span>
+      <span class="hint" i18n="@@controllerSmoothingStrengthDescription">Controls how strongly small, rapid controller tracking fluctuations are smoothed. Higher values apply stronger filtering.</span>
     </div>
     <div class="control sensitivity-control">
       <span i18n>Low</span>
@@ -26,7 +27,8 @@
           matSliderThumb
           [ngModel]="settings.sensitivity"
           (ngModelChange)="setSensitivity($event)"
-          aria-label="Controller jitter sensitivity">
+          aria-label="Smoothing Strength"
+          i18n-aria-label="@@controllerSmoothingStrengthLabel">
       </mat-slider>
       <span i18n>High</span>
     </div>
