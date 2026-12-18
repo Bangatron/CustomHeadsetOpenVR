@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { defaultConfig, loadComponentFactory } from './support.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { defaultConfig, loadComponentFactory, root } from './support.mjs';
 
 const makeComponent = await loadComponentFactory();
+const smoothingTemplate = fs.readFileSync(path.join(root, 'src', 'app', 'pages', 'smoothing', 'smoothing.component.html'), 'utf8');
 
 test('shared toggle updates and saves the smoothing setting once', () => {
   const { component, poseSmoothing, saved } = makeComponent(defaultConfig());
@@ -29,4 +32,19 @@ test('page setters are safe when driver settings are unavailable', () => {
   assert.doesNotThrow(() => component.setEnabled(true));
   assert.doesNotThrow(() => component.setSensitivity(50));
   assert.deepEqual(saved, []);
+});
+
+test('labels explain controller smoothing strength without implying a size threshold', () => {
+  assert.match(smoothingTemplate, /<span i18n="@@controllerSmoothingLabel">Controller Smoothing<\/span>/);
+  assert.match(smoothingTemplate, /Reduces small, rapid tracking jitter on both controllers\./);
+  assert.match(smoothingTemplate, /<span i18n="@@controllerSmoothingStrengthLabel">Smoothing Strength<\/span>/);
+  assert.match(smoothingTemplate, /Controls how strongly small, rapid controller tracking fluctuations are smoothed\. Higher values apply stronger filtering\./);
+
+  for (const locale of ['messages.ja.xlf', 'messages.zh-Hant.xlf']) {
+    const catalog = fs.readFileSync(path.join(root, 'src', 'locale', locale), 'utf8');
+    assert.match(catalog, /id="controllerSmoothingLabel"/);
+    assert.match(catalog, /id="controllerSmoothingDescription"/);
+    assert.match(catalog, /id="controllerSmoothingStrengthLabel"/);
+    assert.match(catalog, /id="controllerSmoothingStrengthDescription"/);
+  }
 });
