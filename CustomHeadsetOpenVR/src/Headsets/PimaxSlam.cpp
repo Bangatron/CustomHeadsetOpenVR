@@ -8,6 +8,7 @@
 #include "../Helpers/MiscHelper.h"
 #include "../Helpers/vr_blockqueue.h"
 #include "PvrPoseConversion.h"
+#include "../Tracking/ControllerPoseSmoothing.h"
 
 #include <DirectXMath.h>
 #include <filesystem>
@@ -21,6 +22,49 @@ static constexpr uint64_t k_UniverseId = 30;
 
 static_assert(PvrPoseConversion::kOrientationTracked == pvrStatus_OrientationTracked);
 static_assert(PvrPoseConversion::kPositionTracked == pvrStatus_PositionTracked);
+
+static PoseStab::PoseStabilizer s_poseStabilizer;
+static std::atomic<bool> s_poseStabilizerResetRequested[2] = {};
+static uint32_t s_poseStabilizerConfigGeneration = UINT32_MAX;
+
+static int ControllerSideForRole(vr::ETrackedControllerRole role) {
+	return role == vr::TrackedControllerRole_LeftHand ? 0 : 1;
+}
+
+static int StabilizerDeviceForSide(int side) {
+	return side == 0 ? PoseStab::DeviceLeftController : PoseStab::DeviceRightController;
+}
+
+static void RequestControllerStabilizerReset(vr::ETrackedControllerRole role) {
+	s_poseStabilizerResetRequested[ControllerSideForRole(role)].store(true, std::memory_order_relaxed);
+}
+
+static void RefreshPoseStabilizerConfig() {
+	PoseSmoothingConfig smoothingConfig;
+	uint32_t generation;
+	{
+		std::lock_guard<std::mutex> lock(driverConfigLock);
+		smoothingConfig = driverConfig.poseSmoothing;
+		generation = driverConfigGeneration.load(std::memory_order_relaxed);
+	}
+	if (generation == s_poseStabilizerConfigGeneration) return;
+
+	PoseStab::StabilizerParams params;
+	params.enable = smoothingConfig.enable;
+	const PoseStab::DeviceParams controllerParams = PoseStab::ControllerParamsForSensitivity(smoothingConfig.sensitivity);
+	params.device[PoseStab::DeviceLeftController] = controllerParams;
+	params.device[PoseStab::DeviceRightController] = controllerParams;
+	s_poseStabilizer.SetParams(params);
+	s_poseStabilizerConfigGeneration = generation;
+}
+
+static void ResetRequestedControllerFilters() {
+	for (int side = 0; side < 2; ++side) {
+		if (s_poseStabilizerResetRequested[side].exchange(false, std::memory_order_relaxed)) {
+			s_poseStabilizer.ResetDevice(StabilizerDeviceForSide(side));
+		}
+	}
+}
 
 static PvrPoseConversion::PoseSample ConvertPvrPose(const pvrPoseStatef& poseState) {
 	return {
@@ -71,6 +115,7 @@ public:
 
 	vr::EVRInitError Activate(uint32_t unObjectId) override {
 		deviceIndex = unObjectId;
+		RequestControllerStabilizerReset(role);
 
 		const bool isLeft = role == vr::TrackedControllerRole_LeftHand;
 
@@ -206,6 +251,7 @@ public:
 	}
 
 	void Deactivate() override {
+		RequestControllerStabilizerReset(role);
 		deviceIndex = vr::k_unTrackedDeviceIndexInvalid;
 	}
 
@@ -325,11 +371,17 @@ public:
 				pose.qDriverFromHeadRotation.z = poseOffset.rotation.z;
 				pose.qDriverFromHeadRotation.w = poseOffset.rotation.w;
 			}
+			PoseStab::ApplyControllerPoseSmoothing(
+				s_poseStabilizer,
+				role == vr::TrackedControllerRole_LeftHand ? PoseStab::DeviceLeftController : PoseStab::DeviceRightController,
+				poseState.TimeInSeconds,
+				pose);
 			vr::VRServerDriverHost()->TrackedDevicePoseUpdated(deviceIndex, pose, sizeof(pose));
 		}
 	}
 
 	void Disconnect() {
+		RequestControllerStabilizerReset(role);
 		vr::DriverPose_t pose = {};
 		pose.qWorldFromDriverRotation.w = pose.qDriverFromHeadRotation.w = pose.qRotation.w = 1.0;
 		const auto disconnectedPose = PvrPoseConversion::DisconnectedPose();
@@ -614,6 +666,8 @@ void PimaxSlamDriver::PvrTrackingThread() {
 	
 	bool hasRecentered = false;
 	double trackingSinceTime = 0;
+	s_poseStabilizer.ResetAll();
+	s_poseStabilizerConfigGeneration = UINT32_MAX;
 
 	while (true) {
 		WaitForSingleObject(timer, 100);
@@ -622,6 +676,7 @@ void PimaxSlamDriver::PvrTrackingThread() {
 		}
 
 		const auto pvrNow = GetPvrTime();
+		RefreshPoseStabilizerConfig();
 
 		pvrTrackingState trackingState = {};
 		{
@@ -656,6 +711,7 @@ void PimaxSlamDriver::PvrTrackingThread() {
 
 		{
 			std::shared_lock lock(s_controllerDriverMutex);
+			ResetRequestedControllerFilters();
 
 			for (uint32_t side = 0; side < 2; side++) {
 				if (s_controllerDriver[side]) {

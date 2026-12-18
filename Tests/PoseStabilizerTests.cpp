@@ -154,10 +154,10 @@ static void TestCurrentValidityLossAndRecovery() {
 
 	sample = MakeSample(0.01, 1.0, 1.0);
 	stabilizer.Update(DeviceLeftController, sample, output);
-	CHECK(output.position.x > 0.0 && output.position.x < sample.position.x, "valid position samples should be filtered");
+	CHECK(output.position.x > 0.0 && output.position.x < sample.position.x, "position-valid samples should be filtered");
 	CHECK(AngleBetween(initial.rotation, output.rotation) > 0.0 &&
 		AngleBetween(initial.rotation, output.rotation) < AngleBetween(initial.rotation, sample.rotation),
-		"valid orientation samples should be filtered");
+		"orientation-valid samples should be filtered");
 
 	sample.time = 0.02;
 	sample.position.x = std::numeric_limits<double>::quiet_NaN();
@@ -178,10 +178,14 @@ static void TestCurrentValidityLossAndRecovery() {
 	stabilizer.Update(DeviceLeftController, sample, output);
 	CHECK(std::isnan(output.rotation.x), "orientation-invalid sample must not be held or filtered");
 	CHECK(std::isfinite(output.position.x), "valid position should continue independently of orientation loss");
+	const double filteredPositionBeforeOrientationReacquisition = output.position.x;
 
 	sample = MakeSample(0.05, 2.2, 1.5);
 	stabilizer.Update(DeviceLeftController, sample, output);
-	CHECK(Same(output.rotation, sample.rotation), "orientation reacquisition should start from the current raw sample");
+	CHECK(output.position.x > filteredPositionBeforeOrientationReacquisition && output.position.x < sample.position.x && output.position.y == sample.position.y && output.position.z == sample.position.z &&
+		std::fabs(output.rotation.x - sample.rotation.x) < 1e-12 && std::fabs(output.rotation.y - sample.rotation.y) < 1e-12 &&
+		std::fabs(output.rotation.z - sample.rotation.z) < 1e-12 && std::fabs(output.rotation.w - sample.rotation.w) < 1e-12,
+		"continuous position should remain filtered while orientation reacquires from the current raw sample");
 }
 
 static void TestIndependentControllerState() {
@@ -208,8 +212,8 @@ static void TestDisconnectReset() {
 	for (int i = 0; i < 20; ++i) stabilizer.Update(DeviceRightController, MakeSample(i / 90.0, i * 0.01, 0.1 * i), output);
 	const Sample reconnected = MakeSample(1.0, 5.25, 0.42);
 	stabilizer.ResetDevice(DeviceRightController);
-	stabilizer.Update(DeviceRightController, reconnected, output);
-	CHECK(Same(output.position, reconnected.position) && Same(output.rotation, reconnected.rotation),
+	const bool enabled = stabilizer.Update(DeviceRightController, reconnected, output);
+	CHECK(enabled && Same(output.position, reconnected.position) && AngleBetween(output.rotation, reconnected.rotation) < 1e-8,
 		"disconnect reset should initialize from the first reacquired raw pose");
 }
 

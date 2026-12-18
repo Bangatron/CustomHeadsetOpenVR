@@ -37,6 +37,7 @@
     <ClInclude Include="src\Headsets\PimaxSlam.h" />
     <ClInclude Include="src\Headsets\PvrPoseConversion.h" />
     <ClInclude Include="src\Tracking\PoseStabilizer.h" />
+    <ClInclude Include="src\Tracking\ControllerPoseSmoothing.h" />
     <ClInclude Include="src\Config\PoseSmoothingMigration.h" />
     <ClInclude Include="src\Helpers\PimaxCommon.h" />
     <ClInclude Include="src\Helpers\PimaxHandTracking.h" />

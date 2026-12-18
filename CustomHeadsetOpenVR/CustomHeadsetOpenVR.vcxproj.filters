@@ -75,6 +75,9 @@
     <ClInclude Include="src\Tracking\PoseStabilizer.h">
       <Filter>Source Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\Tracking\ControllerPoseSmoothing.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\Config\PoseSmoothingMigration.h">
       <Filter>Source Files</Filter>
     </ClInclude>

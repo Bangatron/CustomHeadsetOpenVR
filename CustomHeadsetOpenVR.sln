@@ -9,6 +9,10 @@ Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "libMinHook", "ThirdParty\mi
 EndProject
 Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "PvrPoseConversionTests", "Tests\PvrPoseConversionTests.vcxproj", "{EC4D2B31-3F06-4D83-9B22-8DDAC9B6F3E2}"
 EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "PoseStabilizerTests", "Tests\PoseStabilizerTests.vcxproj", "{5A8E55A9-5B0E-4C5C-A156-B1E4A5D539D7}"
+EndProject
+Project("{8BC9CEB8-8B4A-11D0-8D11-00A0C91BC942}") = "ControllerPoseSmoothingTests", "Tests\ControllerPoseSmoothingTests.vcxproj", "{B8098EE3-251E-4D0A-8478-964F482F45B6}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Release|x64 = Release|x64
@@ -35,6 +39,18 @@ Global
 		{EC4D2B31-3F06-4D83-9B22-8DDAC9B6F3E2}.Release|x64.Build.0 = Release|x64
 		{EC4D2B31-3F06-4D83-9B22-8DDAC9B6F3E2}.Debug|x64.ActiveCfg = Debug|x64
 		{EC4D2B31-3F06-4D83-9B22-8DDAC9B6F3E2}.Debug|x64.Build.0 = Debug|x64
+		{5A8E55A9-5B0E-4C5C-A156-B1E4A5D539D7}.Release|x64.ActiveCfg = Release|x64
+		{5A8E55A9-5B0E-4C5C-A156-B1E4A5D539D7}.Release|x64.Build.0 = Release|x64
+		{5A8E55A9-5B0E-4C5C-A156-B1E4A5D539D7}.Release|x86.ActiveCfg = Release|x64
+		{5A8E55A9-5B0E-4C5C-A156-B1E4A5D539D7}.Debug|x64.ActiveCfg = Debug|x64
+		{5A8E55A9-5B0E-4C5C-A156-B1E4A5D539D7}.Debug|x64.Build.0 = Debug|x64
+		{5A8E55A9-5B0E-4C5C-A156-B1E4A5D539D7}.Debug|x86.ActiveCfg = Debug|x64
+		{B8098EE3-251E-4D0A-8478-964F482F45B6}.Release|x64.ActiveCfg = Release|x64
+		{B8098EE3-251E-4D0A-8478-964F482F45B6}.Release|x64.Build.0 = Release|x64
+		{B8098EE3-251E-4D0A-8478-964F482F45B6}.Release|x86.ActiveCfg = Release|x64
+		{B8098EE3-251E-4D0A-8478-964F482F45B6}.Debug|x64.ActiveCfg = Debug|x64
+		{B8098EE3-251E-4D0A-8478-964F482F45B6}.Debug|x64.Build.0 = Debug|x64
+		{B8098EE3-251E-4D0A-8478-964F482F45B6}.Debug|x86.ActiveCfg = Debug|x64
 		{F142A341-5EE0-442D-A15F-98AE9B48DBAE}.Debug|x86.ActiveCfg = Debug|Win32
 		{F142A341-5EE0-442D-A15F-98AE9B48DBAE}.Debug|x86.Build.0 = Debug|Win32
 	EndGlobalSection
