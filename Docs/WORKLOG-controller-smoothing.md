@@ -1,0 +1,30 @@
+# Controller smoothing worklog
+
+## Baseline and branch
+
+- Branch: `feature/controller-jitter-controls`
+- V4-derived baseline: `034663ef8d82cf384fe8cfecb1f6ea8ab0d74a68`
+- GUI milestone: `210e5ae3c6e39047ca9ecd72d32404bf45ad4f8c` — pushed to `origin/feature/controller-jitter-controls`; remote SHA verified with `git ls-remote`.
+
+## Verified milestone: GUI settings
+
+- Replaced the smoothing page with one shared controller enable toggle and one 0–100 jitter-sensitivity slider.
+- Added GUI-side legacy normalization for recognized `light`/`medium`/`strong` controller filter profiles; old HMD and correction values are ignored, unknown levels fall back to `0`, and new-schema values take precedence.
+- Updated the settings service to normalize before and after deep-merge and before saving, so obsolete smoothing keys are not retained in normalized settings.
+- Test command: `npm --prefix CustomHeadsetGUI run test:smoothing` — passed; Angular TypeScript check succeeded and all 12 active GUI/migration tests passed.
+- `npm ci --no-audit --no-fund` was used to install the GUI lockfile dependencies; no package manifest or lockfile changes were made.
+
+## Verified milestone: native controller smoothing
+
+- Native/documentation commits: `43dbf90b4cf4b0cd9496034f482feee782a50ad6`, `1cf5859daacfdf81fe2354137006c77944840008`, and `7237492bc2af42fc194fe7d7d99f25934c415333` — pushed; latest SHA verified with `git ls-remote`.
+- `PoseStabilizer` retains adaptive continuous position/rotation smoothing with independent device histories; `PimaxSlam.cpp` calls it only for left/right controllers and leaves HMD publication on the raw path.
+- Native config contains only the shared `enable` and `sensitivity`; migration reads only legacy global/controller continuous-filter state and recognized controller anchors. HMD and correction values are ignored. Sensitivity mapping explicitly enables both controller device filters.
+- Synthetic test command: MSVC `cl /nologo /std:c++17 /O2 /EHsc /FoTests\ /Fe:Tests\PoseStabilizerTests.exe Tests\PoseStabilizerTests.cpp CustomHeadsetOpenVR\src\Tracking\PoseStabilizer.cpp CustomHeadsetOpenVR\src\Tracking\PoseDiagnostics.cpp`, then `Tests\PoseStabilizerTests.exe` — **215 checks, 0 failed**.
+- Build command: `cmd.exe /c call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" && msbuild CustomHeadsetOpenVR.sln /m /p:Configuration=Release /p:Platform=x64 /p:SkipPostBuild=true /v:minimal` — exit code `0`, produced the x64 driver DLL. The normal post-build deployment was skipped because this environment has no SteamVR driver destination. Existing conversion warnings and a missing `vswhere.exe` notice were reported; no build errors occurred.
+- Hardware testing was **not performed**.
+
+## Notes and remaining cleanup
+
+- The old correction implementation remains inside a compile-disabled `#if 0` region of `PoseStabilizer.cpp`, and the former native test runner is similarly disabled; these have no runtime effect but are residual source cleanup.
+- `.junie/plans/simplify-controller-jitter-smoothing.md` status metadata was updated as required by the execution workflow; `.junie/` is excluded from all commits and remains untracked.
+- No changes from Main or another worktree were imported. Hardware testing was not performed.
