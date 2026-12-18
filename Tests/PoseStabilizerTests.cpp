@@ -2008,6 +2008,18 @@ static void TestLegacySettingsMigration() {
 	legacy.right.present = false;
 	migrated = Migrate(legacy);
 	CHECK(!migrated.enable, "missing controller state must migrate off");
+
+	legacy.right = MakeLegacyController(Level::Strong);
+	legacy.intensity = 0.0;
+	migrated = Migrate(legacy);
+	CHECK(!migrated.enable, "legacy zero intensity must migrate to smoothing off");
+	legacy.intensity = 0.5;
+	migrated = Migrate(legacy);
+	CHECK(migrated.enable && migrated.sensitivity == 0.0, "non-default legacy intensity must use the conservative sensitivity default");
+	legacy.intensity = 1.0;
+	legacy.adaptiveMode = false;
+	migrated = Migrate(legacy);
+	CHECK(migrated.enable && migrated.sensitivity == 0.0, "fixed legacy mode must use the conservative sensitivity default");
 }
 
 static void TestControllerSmoothingContract() {

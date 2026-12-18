@@ -77,6 +77,12 @@ test('correction-only values cannot enable smoothing; HMD values are ignored', (
   assert.deepEqual(P.normalizePoseSmoothingSettings(correctionOnly), { enable: false, sensitivity: 0 });
 });
 
+test('legacy intensity and fixed mode cannot overstate sensitivity migration', () => {
+  assert.deepEqual(P.normalizePoseSmoothingSettings(legacy('medium', 'medium', { intensity: 0 })), { enable: false, sensitivity: 0 });
+  assert.deepEqual(P.normalizePoseSmoothingSettings(legacy('medium', 'strong', { intensity: 0.5 })), { enable: true, sensitivity: 0 });
+  assert.deepEqual(P.normalizePoseSmoothingSettings(legacy('medium', 'strong', { mode: 'fixed' })), { enable: true, sensitivity: 0 });
+});
+
 test('new-schema values take precedence and normalize obsolete fields away', () => {
   assert.deepEqual(P.normalizePoseSmoothingSettings({ ...legacy('strong', 'strong'), enable: false, sensitivity: 73, advanced: true }),
     { enable: false, sensitivity: 73 });

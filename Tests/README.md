@@ -6,7 +6,7 @@ on a headset. Hardware testing was not performed.
 ## Native pose smoothing tests
 
 `PoseStabilizerTests.cpp` exercises disabled raw passthrough, HMD bypass, controller history isolation, stationary jitter attenuation, slow
-intentional motion, fast reversal, large deliberate movement, sensitivity anchors and V4 settings migration. The current native suite passed **212 checks**.
+intentional motion, fast reversal, large deliberate movement, sensitivity anchors and V4 settings migration. The current native suite passed **215 checks**.
 
 ```text
 cl /nologo /std:c++17 /O2 /EHsc /FoTests\ /Fe:Tests\PoseStabilizerTests.exe Tests\PoseStabilizerTests.cpp CustomHeadsetOpenVR\src\Tracking\PoseStabilizer.cpp CustomHeadsetOpenVR\src\Tracking\PoseDiagnostics.cpp
@@ -27,7 +27,7 @@ ctest --test-dir build-tests -C Release --output-on-failure
 npm --prefix CustomHeadsetGUI run test:smoothing
 ```
 
-The command type-checks the Angular app, bundles the component for Node with esbuild, and runs 11 active tests covering the two-control
+The command type-checks the Angular app, bundles the component for Node with esbuild, and runs 12 active tests covering the two-control
 template, shared toggle/slider interactions, reload persistence, normalization of obsolete settings, V4 migration anchors and fallback
 cases. Browser rendering was not tested.
 

@@ -26,6 +26,8 @@ struct LegacyController {
 struct LegacyConfig {
 	bool enabledKnown = false;
 	bool enabled = false;
+	double intensity = 1.0;
+	bool adaptiveMode = true;
 	LegacyController left;
 	LegacyController right;
 };
@@ -70,14 +72,15 @@ static inline Settings Migrate(const LegacyConfig& legacy) {
 		return controller.present && controller.enabledKnown && controller.enabled && controller.filterPositionKnown &&
 			controller.filterRotationKnown && (controller.filterPosition || controller.filterRotation);
 	};
-	if (!legacy.enabledKnown || !legacy.enabled || !hasReliableEnabledFilter(legacy.left) || !hasReliableEnabledFilter(legacy.right)) {
+	if (!legacy.enabledKnown || !legacy.enabled || legacy.intensity <= 0.0 ||
+		!hasReliableEnabledFilter(legacy.left) || !hasReliableEnabledFilter(legacy.right)) {
 		return migrated;
 	}
 
 	migrated.enable = true;
 	const Level leftLevel = RecognizeLevel(legacy.left);
 	const Level rightLevel = RecognizeLevel(legacy.right);
-	if (leftLevel != Level::Unknown && rightLevel != Level::Unknown) {
+	if (Near(legacy.intensity, 1.0) && legacy.adaptiveMode && leftLevel != Level::Unknown && rightLevel != Level::Unknown) {
 		migrated.sensitivity = std::min(Anchor(leftLevel), Anchor(rightLevel));
 	}
 	return migrated;

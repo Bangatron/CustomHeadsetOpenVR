@@ -256,6 +256,12 @@ static PoseSmoothingMigration::LegacyConfig readLegacyPoseSmoothing(const json& 
 		legacy.enabledKnown = true;
 		legacy.enabled = smoothing["enable"].get<bool>();
 	}
+	if (smoothing.contains("intensity") && smoothing["intensity"].is_number()) {
+		legacy.intensity = smoothing["intensity"].get<double>();
+	}
+	if (smoothing.contains("mode") && smoothing["mode"].is_string()) {
+		legacy.adaptiveMode = smoothing["mode"].get<std::string>() == "adaptive";
+	}
 	legacy.left = readLegacyController(smoothing, "leftController");
 	legacy.right = readLegacyController(smoothing, "rightController");
 	return legacy;

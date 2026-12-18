@@ -11,16 +11,17 @@ migration; correction settings and headset settings are not inputs to the migrat
 | `medium` | `1.5 / 50`; `2.0 / 5` | `50` |
 | `strong` | `0.8 / 30`; `1.0 / 3` | `100` |
 
-The new toggle is migrated on only when the legacy global `enable` is explicitly `true`, both controller objects are present, both
-device-level `enable` values are explicitly `true`, and each controller's position and rotation filter switches are known booleans
-with at least one of the two switches on. Missing or malformed state, a disabled controller, a global off value, or correction-only
-settings migrates to off. HMD configuration is ignored.
+The new toggle is migrated on only when the legacy global `enable` is explicitly `true`, the old global `intensity` is positive, both
+controller objects are present, both device-level `enable` values are explicitly `true`, and each controller's position and rotation
+filter switches are known booleans with at least one of the two switches on. Missing/unreliable enable state, a disabled controller,
+global off or zero intensity, or correction-only settings migrates to off. Missing legacy intensity/mode use the V4 defaults (`1` and
+`adaptive`). HMD configuration is ignored.
 
-When the toggle can be enabled, both controllers' continuous-filter parameters must match one of the three recognized sets within a
-`1e-9` numeric tolerance (including both channel switches on) to map sensitivity. Matching levels map to their anchors; if they differ, the lower/less
-aggressive level is selected. If either controller is custom, partial, or otherwise unrecognized, sensitivity uses the conservative
-`light` anchor (`0`). A persisted new-schema `sensitivity` key takes precedence over all legacy fields; legacy correction settings
-are never loaded into runtime parameters.
+When the toggle can be enabled, sensitivity maps only if the legacy mode is adaptive, intensity is `1`, and both controllers' continuous
+filter parameters match one of the three recognized sets within `1e-9` (including both channel switches on). Matching levels map to their
+anchors; if they differ, the lower/less aggressive level is selected. Fixed mode, non-default intensity, or either controller being
+custom, partial, or otherwise unrecognized uses the conservative `light` anchor (`0`). A persisted new-schema `sensitivity` key takes
+precedence over all legacy fields; legacy correction settings are never loaded into runtime parameters.
 
 ## Runtime routing
 
@@ -73,11 +74,11 @@ the GUI settings boundary and when saving.
 
 ## Verification
 
-- Native synthetic suite: MSVC C++17 build of `Tests/PoseStabilizerTests.cpp` with `PoseStabilizer.cpp` and `PoseDiagnostics.cpp`; **212
+- Native synthetic suite: MSVC C++17 build of `Tests/PoseStabilizerTests.cpp` with `PoseStabilizer.cpp` and `PoseDiagnostics.cpp`; **215
   checks passed** for passthrough, independent controller state, jitter attenuation, slow motion, reversals, large moves, migration and
   HMD bypass. These are synthetic tests, not hardware tests.
 - Native x64 build: `MSBuild.exe CustomHeadsetOpenVR.sln /m /p:Configuration=Release /p:Platform=x64 /p:SkipPostBuild=true /v:minimal`;
   passed. The post-build SteamVR deployment was skipped.
-- GUI: `npm --prefix CustomHeadsetGUI run test:smoothing`; type-check and **11 active tests passed** for exact two-control UI, persistence,
+- GUI: `npm --prefix CustomHeadsetGUI run test:smoothing`; type-check and **12 active tests passed** for exact two-control UI, persistence,
   schema normalization, and V4 migration cases.
 - Hardware testing was **not performed**.
