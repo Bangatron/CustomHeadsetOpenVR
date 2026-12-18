@@ -47,6 +47,15 @@ test('recognized V4 anchors map to the shared slider', () => {
   assert.deepEqual(P.normalizePoseSmoothingSettings(legacy('strong', 'strong')), { enable: true, sensitivity: 100 });
 });
 
+test('legacy intensity migration matches the native 1e-9 default-anchor tolerance', () => {
+  for (const intensity of [1 - 0.5e-9, 1 + 0.5e-9]) {
+    assert.deepEqual(P.normalizePoseSmoothingSettings(legacy('medium', 'medium', { intensity })), { enable: true, sensitivity: 50 });
+  }
+  for (const intensity of [1 - 2e-9, 1 + 2e-9]) {
+    assert.deepEqual(P.normalizePoseSmoothingSettings(legacy('medium', 'medium', { intensity })), { enable: true, sensitivity: 0 });
+  }
+});
+
 test('mismatched and unknown legacy sensitivity migrate conservatively', () => {
   assert.deepEqual(P.normalizePoseSmoothingSettings(legacy('medium', 'strong')), { enable: true, sensitivity: 50 });
   assert.deepEqual(P.normalizePoseSmoothingSettings(legacy('light', 'strong')), { enable: true, sensitivity: 0 });

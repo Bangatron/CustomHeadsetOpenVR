@@ -46,7 +46,7 @@ export function normalizePoseSmoothingSettings(value: unknown): PoseSmoothingCon
   const adaptiveMode = typeof value['mode'] === 'string' ? value['mode'] === 'adaptive' : true;
   const enable = value['enable'] === true && intensity > 0 && legacyControllerEnabled(left) && legacyControllerEnabled(right);
   let sensitivity = DEFAULT_SENSITIVITY;
-  if (enable && intensity === 1 && adaptiveMode && isRecord(left) && isRecord(right)) {
+  if (enable && Math.abs(intensity - 1) <= 1e-9 && adaptiveMode && isRecord(left) && isRecord(right)) {
     const leftLevel = legacyLevel(left);
     const rightLevel = legacyLevel(right);
     if (leftLevel !== undefined && rightLevel !== undefined) sensitivity = Math.min(leftLevel, rightLevel);

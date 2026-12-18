@@ -32,3 +32,11 @@
 - Release x64 command: `MSBuild.exe CustomHeadsetOpenVR.sln /m /p:Configuration=Release /p:Platform=x64 /p:SkipPostBuild=true /v:minimal` — exit code `0`; post-build SteamVR deployment was skipped. Existing conversion/format warnings were reported in unrelated source files; no build errors occurred. The native compiler setup printed a non-fatal `vswhere.exe` lookup warning before initializing successfully.
 - `.junie/AGENTS.md` is the persistent local project-instruction file (untracked); `.junie/plans/simplify-controller-jitter-smoothing.md` is transient session metadata with a `sessionId`. Neither is source-controlled or included in this commit.
 - No changes from Main or the tracking worktree were imported. Hardware testing was not performed.
+
+## Migration parity follow-up (2026-12-18)
+
+- Preserved the published `feature/controller-jitter-controls` checkpoint and made this correction on the separate `fix/controller-smoothing-migration-parity` branch.
+- Aligned GUI legacy intensity recognition with native `PoseSmoothingMigration::Near`: the default `1.0` anchor is accepted when the absolute difference is at most `1e-9`.
+- Added matching native and GUI boundary tests for values just inside and outside the tolerance on both sides of `1.0`. Before the fix, the GUI regression failed for both inside values while the native suite passed.
+- Native MSVC C++17 suite: **219 checks, 0 failed**. GUI command `npm --prefix CustomHeadsetGUI run test:smoothing`: TypeScript check succeeded and **13/13 tests passed**.
+- The tests are synthetic; no hardware testing was performed or needed for this settings migration change.

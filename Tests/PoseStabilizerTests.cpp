@@ -1979,6 +1979,20 @@ static void TestLegacySettingsMigration() {
 	Settings migrated = Migrate(legacy);
 	CHECK(migrated.enable && migrated.sensitivity == 50.0, "matching medium levels should migrate to sensitivity 50");
 
+	legacy.intensity = 1.0 - 0.5e-9;
+	migrated = Migrate(legacy);
+	CHECK(migrated.enable && migrated.sensitivity == 50.0, "intensity just inside the lower tolerance boundary should recognize the default anchor");
+	legacy.intensity = 1.0 + 0.5e-9;
+	migrated = Migrate(legacy);
+	CHECK(migrated.enable && migrated.sensitivity == 50.0, "intensity just inside the upper tolerance boundary should recognize the default anchor");
+	legacy.intensity = 1.0 - 2e-9;
+	migrated = Migrate(legacy);
+	CHECK(migrated.enable && migrated.sensitivity == 0.0, "intensity outside the lower tolerance boundary should use the conservative sensitivity default");
+	legacy.intensity = 1.0 + 2e-9;
+	migrated = Migrate(legacy);
+	CHECK(migrated.enable && migrated.sensitivity == 0.0, "intensity outside the upper tolerance boundary should use the conservative sensitivity default");
+	legacy.intensity = 1.0;
+
 	legacy.right = MakeLegacyController(Level::Strong);
 	migrated = Migrate(legacy);
 	CHECK(migrated.enable && migrated.sensitivity == 50.0, "differing levels should choose the less aggressive level");
