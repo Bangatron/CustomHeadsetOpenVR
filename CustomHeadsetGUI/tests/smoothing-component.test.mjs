@@ -27,6 +27,18 @@ test('slider values are clamped and each change persists the normalized setting'
   ]);
 });
 
+test('disabling smoothing preserves the configured strength and re-enabling restores it', () => {
+  const { component, poseSmoothing, saved } = makeComponent({ enable: true, sensitivity: 73 });
+
+  component.setEnabled(false);
+  assert.deepEqual(poseSmoothing, { enable: false, sensitivity: 73 });
+  assert.deepEqual(saved.at(-1), { enable: false, sensitivity: 73 });
+
+  component.setEnabled(true);
+  assert.deepEqual(poseSmoothing, { enable: true, sensitivity: 73 });
+  assert.deepEqual(saved.at(-1), { enable: true, sensitivity: 73 });
+});
+
 test('page setters are safe when driver settings are unavailable', () => {
   const { component, saved } = makeComponent(undefined);
   assert.doesNotThrow(() => component.setEnabled(true));
@@ -34,11 +46,13 @@ test('page setters are safe when driver settings are unavailable', () => {
   assert.deepEqual(saved, []);
 });
 
-test('labels explain controller smoothing strength without implying a size threshold', () => {
+test('smoothing labels use accessible info tips and the requested descriptions', () => {
   assert.match(smoothingTemplate, /<span i18n="@@controllerSmoothingLabel">Controller Smoothing<\/span>/);
-  assert.match(smoothingTemplate, /Reduces small, rapid tracking jitter on both controllers\./);
+  assert.match(smoothingTemplate, /<app-field-tip i18n-info="@@controllerSmoothingDescription" info="Reduces small, rapid tracking jitter on both controllers\." \/>/);
   assert.match(smoothingTemplate, /<span i18n="@@controllerSmoothingStrengthLabel">Smoothing Strength<\/span>/);
-  assert.match(smoothingTemplate, /Controls how strongly small, rapid controller tracking fluctuations are smoothed\. Higher values apply stronger filtering\./);
+  assert.match(smoothingTemplate, /<app-field-tip i18n-info="@@controllerSmoothingStrengthDescription" info="Controls how strongly the filter reduces tracking jitter\. Higher values apply stronger smoothing\." \/>/);
+  assert.match(smoothingTemplate, /\[disabled\]="!settings\.enable"/);
+  assert.doesNotMatch(smoothingTemplate, /class="hint"/);
 
   for (const locale of ['messages.ja.xlf', 'messages.zh-Hant.xlf']) {
     const catalog = fs.readFileSync(path.join(root, 'src', 'locale', locale), 'utf8');

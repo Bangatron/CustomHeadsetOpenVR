@@ -1280,7 +1280,7 @@
         <source>Smoothing Strength</source>
       </trans-unit>
       <trans-unit id="controllerSmoothingStrengthDescription" datatype="html">
-        <source>Controls how strongly small, rapid controller tracking fluctuations are smoothed. Higher values apply stronger filtering.</source>
+        <source>Controls how strongly the filter reduces tracking jitter. Higher values apply stronger smoothing.</source>
       </trans-unit>
     </body>
   </file>

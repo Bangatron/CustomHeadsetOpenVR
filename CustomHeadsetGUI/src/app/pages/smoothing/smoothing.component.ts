@@ -5,12 +5,20 @@ import { MatSliderModule } from '@angular/material/slider';
 import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { DriverSettingService } from '../../services/driver-setting.service';
 import { PoseSmoothingConfig, Settings } from '../../services/JsonFileDefines';
+import { FieldTipComponent } from '../../utilities/field-tip/field-tip.component';
 import { SystemReadyComponent } from '../../utilities/system-ready/system-ready.component';
 import { clampSensitivity } from './smoothing-profiles';
 
 @Component({
   selector: 'app-smoothing',
-  imports: [CommonModule, FormsModule, MatSliderModule, MatSlideToggleModule, SystemReadyComponent],
+  imports: [
+    CommonModule,
+    FormsModule,
+    MatSliderModule,
+    MatSlideToggleModule,
+    FieldTipComponent,
+    SystemReadyComponent
+  ],
   templateUrl: './smoothing.component.html',
   styleUrl: './smoothing.component.scss'
 })

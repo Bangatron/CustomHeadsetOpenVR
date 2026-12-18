@@ -1707,8 +1707,8 @@
         <target state="translated">スムージングの強さ</target>
       </trans-unit>
       <trans-unit id="controllerSmoothingStrengthDescription" datatype="html">
-        <source>Controls how strongly small, rapid controller tracking fluctuations are smoothed. Higher values apply stronger filtering.</source>
-        <target state="translated">コントローラーの小さく急速なトラッキング変動をどの程度平滑化するかを調整します。値を上げると、より強くフィルター処理されます。</target>
+        <source>Controls how strongly the filter reduces tracking jitter. Higher values apply stronger smoothing.</source>
+        <target state="translated">フィルターがトラッキングの揺れをどの程度抑えるかを調整します。値が高いほど、より強く平滑化されます。</target>
       </trans-unit>
     </body>
   </file>
