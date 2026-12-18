@@ -78,6 +78,9 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\CustomHeadsetOpenVR\src\Headsets\PvrPoseConversion.h" />
+    <ClInclude Include="..\CustomHeadsetOpenVR\src\Helpers\PvrDiagnosticsCommon.h" />
+    <ClInclude Include="..\CustomHeadsetOpenVR\src\Helpers\PvrRuntimeDiagnostics.h" />
+    <ClInclude Include="..\CustomHeadsetOpenVR\src\Helpers\PvrCameraDiagnostics.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

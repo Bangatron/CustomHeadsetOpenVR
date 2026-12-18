@@ -1,4 +1,6 @@
 #include "../CustomHeadsetOpenVR/src/Headsets/PvrPoseConversion.h"
+#include "../CustomHeadsetOpenVR/src/Helpers/PvrCameraDiagnostics.h"
+#include "../CustomHeadsetOpenVR/src/Helpers/PvrRuntimeDiagnostics.h"
 
 #include <cmath>
 #include <cstdio>
@@ -106,6 +108,95 @@ namespace {
 		Expect(ControllerIndexForRole(false) == 1, "right role maps to PVR hand index one");
 	}
 
+	void TestControllerDiagnosticsSeparateRawAndPublishedSamples() {
+		PvrDiagnostics::ControllerWindow window;
+		PvrDiagnostics::ControllerSample sample;
+		sample.isLeft = true;
+		sample.pvrIndex = 0;
+		sample.deviceIndex = 3;
+		sample.hostTimeSeconds = 1.0;
+		sample.sourceTimeSeconds = 10.0;
+		sample.pvrTimeAtConversion = 10.01;
+		sample.pvrTimeAtPublication = 10.012;
+		sample.poseTimeOffset = -0.01;
+		sample.statusFlags = kOrientationTracked | kPositionTracked;
+		sample.positionTracked = true;
+		sample.orientationTracked = true;
+		sample.rawPosition[0] = 1.0;
+		sample.rawOrientation[3] = 1.0;
+		sample.publishedValid = true;
+		sample.publishedRunningOk = true;
+		sample.publishedPosition[0] = 0.9;
+		sample.publishedOrientation[3] = 1.0;
+		window.Observe(sample);
+
+		sample.hostTimeSeconds = 1.002;
+		sample.pvrTimeAtPublication = 10.014;
+		window.Observe(sample);
+
+		sample.hostTimeSeconds = 1.004;
+		sample.sourceTimeSeconds = 10.02;
+		sample.pvrTimeAtConversion = 10.021;
+		sample.pvrTimeAtPublication = 10.022;
+		sample.poseTimeOffset = -0.001;
+		sample.positionTracked = false;
+		sample.publishedRunningOk = false;
+		sample.publishedRotationOnly = true;
+		sample.publishedPosition[0] = 0.0;
+		sample.publishedOrientation[2] = 0.1;
+		sample.publishedOrientation[3] = 0.995;
+		window.Observe(sample);
+
+		Expect(window.pollCount == 3, "controller diagnostics count each published pose");
+		Expect(window.distinctSourceSamples == 2 && window.repeatedSourceSamples == 1,
+			"controller diagnostics distinguish new and repeated PVR timestamps");
+		Expect(std::fabs(window.SourceRateHz() - 50.0) < 0.001,
+			"controller diagnostics estimate the raw source rate from PVR timestamps");
+		Expect(window.positionValidityTransitions == 1 && window.orientationValidityTransitions == 0,
+			"controller diagnostics count position and orientation transitions independently");
+		Expect(window.poseValidityMismatches == 0 && window.fullTrackingMismatches == 0,
+			"controller diagnostics detect inconsistent PVR flags and published validity");
+		Expect(window.rawPositionStepMeters.count == 0 && window.rawRotationStepDegrees.count == 1,
+			"raw motion metrics advance only when a distinct valid source sample arrives");
+		Expect(window.publishedPositionStepMeters.count == 2,
+			"published motion metrics include each valid pose delivered to OpenVR");
+		Expect(window.poseTimestampConsistencyMs.maximum < 0.0001,
+			"published pose offsets remain relative to the PVR time used during conversion");
+
+		window.ResetWindow();
+		Expect(window.pollCount == 0 && window.repeatedSourceSamples == 0,
+			"diagnostic windows reset counters after summaries");
+	}
+
+	void TestCameraDiagnosticsCountRepeatedAndSkippedFrames() {
+		PvrDiagnostics::CameraWindow window;
+		Expect(PvrDiagnostics::IsCameraFrameDeliverable(true, true, true),
+			"successful acquisition with a supported non-null frame can be delivered");
+		Expect(!PvrDiagnostics::IsCameraFrameDeliverable(false, true, true),
+			"failed PVR acquisition must not expose an invalid frame buffer");
+		Expect(!PvrDiagnostics::IsCameraFrameDeliverable(true, false, true),
+			"a null PVR buffer must not be copied to SteamVR");
+		Expect(!PvrDiagnostics::IsCameraFrameDeliverable(true, true, false),
+			"unsupported PVR formats must not be delivered as stale frames");
+		window.sourceFrames.Observe(10);
+		window.sourceFrames.Observe(11);
+		window.sourceFrames.Observe(11);
+		window.sourceFrames.Observe(14);
+		window.sourceFrames.Observe(13);
+		window.ObserveExposure(0.25);
+		window.ObserveExposure(0.25);
+		window.ObserveExposure(0.30);
+
+		Expect(window.sourceFrames.observations == 5 && window.sourceFrames.distinctFrames == 4,
+			"camera diagnostics count unique source frame indices");
+		Expect(window.sourceFrames.repeatedFrames == 1 && window.sourceFrames.skippedFrames == 2,
+			"camera diagnostics distinguish repeated from skipped source frames");
+		Expect(window.sourceFrames.outOfOrderFrames == 1,
+			"camera diagnostics report source frame index regressions");
+		Expect(window.exposureValueRepeats == 1 && window.exposureValueChanges == 1,
+			"camera diagnostics track exposureTime values without assuming their units");
+	}
+
 	void TestModelTransformIsInverted() {
 		using namespace DirectX;
 		XMMATRIX modelFromDevice = XMMatrixRotationRollPitchYaw(0.0f, 0.0f, 1.57079632679f);
@@ -129,6 +220,8 @@ int main() {
 	TestPositionOnlyAndLostTrackingAreInvalid();
 	TestReconnectAndDisconnect();
 	TestControllerRoleMapping();
+	TestControllerDiagnosticsSeparateRawAndPublishedSamples();
+	TestCameraDiagnosticsCountRepeatedAndSkippedFrames();
 	TestModelTransformIsInverted();
 
 	if (failures != 0) {

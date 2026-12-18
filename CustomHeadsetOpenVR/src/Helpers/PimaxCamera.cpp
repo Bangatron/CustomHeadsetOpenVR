@@ -44,8 +44,78 @@ static inline vr::HmdMatrix34_t StoreHmdMatrix34(const DirectX::XMMATRIX& matrix
 			temp.m[3][2] };
 }
 
+static inline double QpcSeconds(const LARGE_INTEGER& counter, const LARGE_INTEGER& frequency) {
+	return counter.QuadPart / static_cast<double>(frequency.QuadPart);
+}
+
+static inline double QpcElapsedMilliseconds(
+	const LARGE_INTEGER& start,
+	const LARGE_INTEGER& end,
+	const LARGE_INTEGER& frequency) {
+	return (end.QuadPart - start.QuadPart) * 1000.0 / static_cast<double>(frequency.QuadPart);
+}
+
 PimaxCamera::PimaxCamera() {
 	QueryPerformanceFrequency(&qpcFrequency);
+	diagnosticsEnabled = PvrDiagnostics::Enabled();
+	if (diagnosticsEnabled) {
+		DriverLog("PVR_DIAG camera component enabled; PVR exposureTime is logged raw because the SDK header does not document its units");
+	}
+}
+
+void PimaxCamera::ReportDiagnostics(double timeSeconds) {
+	if (!diagnosticsEnabled) return;
+	if (diagnosticsWindowStart == 0.0) {
+		diagnosticsWindowStart = timeSeconds;
+		return;
+	}
+	if (timeSeconds - diagnosticsWindowStart < 1.0) return;
+
+	const double elapsed = timeSeconds - diagnosticsWindowStart;
+	const auto& source = diagnostics.sourceFrames;
+	DriverLog(
+		"PVR_DIAG camera hostQpc=%.6f runHz=%.1f sourceHz=%.1f queueHz=%.1f callbackHz=%.1f frames(obs=%llu new=%llu repeat=%llu skip=%llu back=%llu) failures(acq=%llu pvr=%llu null=%llu format=%llu queue=%llu) pvrResult=%u pvrFormat=%u frameIdx=%u source=%ux%ux%u expected=%ux%u streamSeq=%llu deliveryTimeSec=%.6f getFrameMs(avg/max)=%.3f/%.3f formatMs(avg/max)=%.3f/%.3f convertMs(avg/max)=%.3f/%.3f queueWaitMs(avg/max)=%.3f/%.3f queueCopyMs(avg/max)=%.3f/%.3f apiToQueueMs(avg/max)=%.3f/%.3f runMs(avg/max)=%.3f/%.3f callbackMs(avg/max)=%.3f/%.3f exposureTimeRaw=%.6f exposureRawDelta(avg/min/max)=%.6f/%.6f/%.6f exposureRepeat=%llu exposureChange=%llu",
+		timeSeconds,
+		diagnostics.runCalls / elapsed,
+		source.distinctFrames / elapsed,
+		diagnostics.queueDeliveries / elapsed,
+		diagnostics.callbacks / elapsed,
+		static_cast<unsigned long long>(source.observations),
+		static_cast<unsigned long long>(source.distinctFrames),
+		static_cast<unsigned long long>(source.repeatedFrames),
+		static_cast<unsigned long long>(source.skippedFrames),
+		static_cast<unsigned long long>(source.outOfOrderFrames),
+		static_cast<unsigned long long>(diagnostics.acquisitionFailures),
+		static_cast<unsigned long long>(diagnostics.pvrErrors),
+		static_cast<unsigned long long>(diagnostics.nullBuffers),
+		static_cast<unsigned long long>(diagnostics.unsupportedFormats),
+		static_cast<unsigned long long>(diagnostics.queueFailures),
+		static_cast<unsigned int>(diagnostics.lastPvrResult),
+		static_cast<unsigned int>(diagnostics.lastPvrFormat),
+		lastPvrFrameIndex,
+		diagnostics.lastFrameWidth,
+		diagnostics.lastFrameHeight,
+		diagnostics.lastFrameStride,
+		cameraResolutionWidth * numCameras,
+		cameraResolutionHeight,
+		static_cast<unsigned long long>(cameraFrameIndex),
+		diagnostics.lastDriverDeliveryTimeSeconds,
+		diagnostics.pvrAcquisitionMs.Average(), diagnostics.pvrAcquisitionMs.maximum,
+		diagnostics.formatLookupMs.Average(), diagnostics.formatLookupMs.maximum,
+		diagnostics.conversionCopyMs.Average(), diagnostics.conversionCopyMs.maximum,
+		diagnostics.queueAcquireMs.Average(), diagnostics.queueAcquireMs.maximum,
+		diagnostics.queueCopyMs.Average(), diagnostics.queueCopyMs.maximum,
+		diagnostics.apiReturnToQueueMs.Average(), diagnostics.apiReturnToQueueMs.maximum,
+		diagnostics.runDurationMs.Average(), diagnostics.runDurationMs.maximum,
+		diagnostics.sinkCallbackMs.Average(), diagnostics.sinkCallbackMs.maximum,
+		diagnostics.lastExposureTimeRaw,
+		diagnostics.exposureValueDeltaRaw.Average(),
+		diagnostics.exposureValueDeltaRaw.minimum,
+		diagnostics.exposureValueDeltaRaw.maximum,
+		static_cast<unsigned long long>(diagnostics.exposureValueRepeats),
+		static_cast<unsigned long long>(diagnostics.exposureValueChanges));
+	diagnostics.ResetWindow();
+	diagnosticsWindowStart = timeSeconds;
 }
 
 std::unique_ptr<PimaxCamera> PimaxCamera::TryCreatePassthrough() {
@@ -253,6 +323,12 @@ bool PimaxCamera::StartVideoStream() {
 	cameraFrameIndex = 0;
 	cameraActive = true;
 	cameraPaused = false;
+	if (diagnosticsEnabled) {
+		diagnostics.ResetAll();
+		lastPvrFrameIndex = 0;
+		diagnosticsWindowStart = QpcSeconds(cameraStartTime, qpcFrequency);
+		lastRunFrameTime = 0.0;
+	}
 
 	return true;
 }
@@ -385,31 +461,104 @@ bool PimaxCamera::GetCameraIntrinsics(uint32_t nCameraIndex, vr::EVRTrackedCamer
 
 void PimaxCamera::RunFrame() {
 	if (cameraActive && !cameraPaused && cameraBuffer[cameraBufferIndex]) {
+		const bool measure = diagnosticsEnabled;
+		LARGE_INTEGER runStart = {};
+		double runStartSeconds = 0.0;
+		if (measure) {
+			QueryPerformanceCounter(&runStart);
+			runStartSeconds = QpcSeconds(runStart, qpcFrequency);
+			if (lastRunFrameTime > 0.0) diagnostics.runIntervalMs.Add((runStartSeconds - lastRunFrameTime) * 1000.0);
+			lastRunFrameTime = runStartSeconds;
+			++diagnostics.runCalls;
+		}
+
 		// Flip buffer.
 		cameraBufferIndex ^= 1;
 
 		// Retrieve and convert the image from PVR.
 		const uint32_t frameSize = (cameraResolutionWidth * cameraResolutionHeight * numCameras * 3) / 2;
 		pvrVSTStreamFrame frame = {};
+		pvrResult frameResult = pvr_failed;
+		pvrVSTStreamFormat streamFormat = pvrVST_FORMAT_UNKNOWN;
+		LARGE_INTEGER acquisitionStart = {};
+		LARGE_INTEGER acquisitionEnd = {};
+		LARGE_INTEGER formatStart = {};
+		LARGE_INTEGER formatEnd = {};
+		LARGE_INTEGER conversionStart = {};
+		LARGE_INTEGER conversionEnd = {};
 		shared_lock_guard<std::shared_mutex> lock(PimaxCommon::pvrLock);
-		pvr_getVSTStreamFrame(PimaxCommon::GetPvrSession(), pvrFrameIndex, &frame);
-		pvrFrameIndex = frame.frameIdx + 1;
-
-		switch (pvr_getVSTStreamFormat(PimaxCommon::GetPvrSession())) {
-		case pvrVST_FORMAT_RAW8:
-		{
-			uint8_t* y_plane = (uint8_t*)cameraBuffer[cameraBufferIndex]->m_pImageData;
-			memcpy((uint8_t*)cameraBuffer[cameraBufferIndex]->m_pImageData,
-				frame.buffer,
-				cameraResolutionWidth * cameraResolutionHeight * numCameras);
-			uint8_t* uv_plane = (uint8_t*)cameraBuffer[cameraBufferIndex]->m_pImageData +
-				cameraResolutionWidth * cameraResolutionHeight * numCameras;
-			memset(uv_plane, 128, (cameraResolutionWidth * cameraResolutionHeight * numCameras) / 2);
+		if (measure) {
+			QueryPerformanceCounter(&acquisitionStart);
 		}
-		break;
-		case pvrVST_FORMAT_NV12:
-			memcpy((uint8_t*)cameraBuffer[cameraBufferIndex]->m_pImageData, frame.buffer, frameSize);
+		frameResult = pvr_getVSTStreamFrame(PimaxCommon::GetPvrSession(), pvrFrameIndex, &frame);
+		if (measure) QueryPerformanceCounter(&acquisitionEnd);
+		if (frameResult == pvr_success) pvrFrameIndex = frame.frameIdx + 1;
+
+		if (frameResult == pvr_success && frame.buffer) {
+			if (measure) QueryPerformanceCounter(&formatStart);
+			streamFormat = pvr_getVSTStreamFormat(PimaxCommon::GetPvrSession());
+			if (measure) {
+				QueryPerformanceCounter(&formatEnd);
+				QueryPerformanceCounter(&conversionStart);
+			}
+
+			switch (streamFormat) {
+			case pvrVST_FORMAT_RAW8:
+			{
+				memcpy((uint8_t*)cameraBuffer[cameraBufferIndex]->m_pImageData,
+					frame.buffer,
+					cameraResolutionWidth * cameraResolutionHeight * numCameras);
+				uint8_t* uv_plane = (uint8_t*)cameraBuffer[cameraBufferIndex]->m_pImageData +
+					cameraResolutionWidth * cameraResolutionHeight * numCameras;
+				memset(uv_plane, 128, (cameraResolutionWidth * cameraResolutionHeight * numCameras) / 2);
+			}
 			break;
+			case pvrVST_FORMAT_NV12:
+				memcpy((uint8_t*)cameraBuffer[cameraBufferIndex]->m_pImageData, frame.buffer, frameSize);
+				break;
+			}
+			if (measure) QueryPerformanceCounter(&conversionEnd);
+		}
+
+		if (measure) {
+			diagnostics.pvrAcquisitionMs.Add(QpcElapsedMilliseconds(acquisitionStart, acquisitionEnd, qpcFrequency));
+			diagnostics.lastPvrResult = static_cast<uint32_t>(frameResult);
+			diagnostics.lastPvrFormat = static_cast<uint32_t>(streamFormat);
+			diagnostics.lastFrameWidth = frame.width;
+			diagnostics.lastFrameHeight = frame.height;
+			diagnostics.lastFrameStride = frame.stride;
+			if (frameResult != pvr_success) ++diagnostics.pvrErrors;
+			if (!frame.buffer) ++diagnostics.nullBuffers;
+			if (frameResult == pvr_success && frame.buffer &&
+				streamFormat != pvrVST_FORMAT_RAW8 && streamFormat != pvrVST_FORMAT_NV12) {
+				++diagnostics.unsupportedFormats;
+			}
+			if (frameResult == pvr_success && frame.buffer && streamFormat == pvrVST_FORMAT_RAW8) {
+				diagnostics.formatLookupMs.Add(QpcElapsedMilliseconds(formatStart, formatEnd, qpcFrequency));
+				diagnostics.conversionCopyMs.Add(QpcElapsedMilliseconds(conversionStart, conversionEnd, qpcFrequency));
+			}
+			else if (frameResult == pvr_success && frame.buffer && streamFormat == pvrVST_FORMAT_NV12) {
+				diagnostics.formatLookupMs.Add(QpcElapsedMilliseconds(formatStart, formatEnd, qpcFrequency));
+				diagnostics.conversionCopyMs.Add(QpcElapsedMilliseconds(conversionStart, conversionEnd, qpcFrequency));
+			}
+		}
+
+		const bool supportedFormat = streamFormat == pvrVST_FORMAT_RAW8 || streamFormat == pvrVST_FORMAT_NV12;
+		if (!PvrDiagnostics::IsCameraFrameDeliverable(frameResult == pvr_success, frame.buffer != nullptr, supportedFormat)) {
+			if (measure) {
+				++diagnostics.acquisitionFailures;
+				LARGE_INTEGER finished = {};
+				QueryPerformanceCounter(&finished);
+				diagnostics.runDurationMs.Add(QpcElapsedMilliseconds(runStart, finished, qpcFrequency));
+				ReportDiagnostics(QpcSeconds(finished, qpcFrequency));
+			}
+			return;
+		}
+
+		if (measure) {
+			diagnostics.sourceFrames.Observe(frame.frameIdx);
+			diagnostics.ObserveExposure(frame.exposureTime);
+			lastPvrFrameIndex = frame.frameIdx;
 		}
 
 		// Push the frame to SteamVR.
@@ -417,15 +566,28 @@ void PimaxCamera::RunFrame() {
 		QueryPerformanceCounter(&now);
 		cameraBuffer[cameraBufferIndex]->m_flFrameElapsedTime =
 			(now.QuadPart - cameraStartTime.QuadPart) / (double)qpcFrequency.QuadPart;
+		if (measure) diagnostics.lastDriverDeliveryTimeSeconds = cameraBuffer[cameraBufferIndex]->m_flFrameElapsedTime;
 		cameraBuffer[cameraBufferIndex]->m_nFrameSequence = (uint32_t)cameraFrameIndex;
 
 		void* pvBuffer = nullptr;
 		vr::PropertyContainerHandle_t ulBlockContainer = 0;
+		LARGE_INTEGER queueAcquireStart = {};
+		LARGE_INTEGER queueAcquireEnd = {};
+		if (measure) QueryPerformanceCounter(&queueAcquireStart);
 		const bool				acquired =
 			vr::VRBlockQueue()->AcquireWriteOnlyBlock(cameraBlockQueue, &ulBlockContainer, &pvBuffer) ==
 			vr::EBlockQueueError_BlockQueueError_None;
+		if (measure) {
+			QueryPerformanceCounter(&queueAcquireEnd);
+			diagnostics.queueAcquireMs.Add(QpcElapsedMilliseconds(queueAcquireStart, queueAcquireEnd, qpcFrequency));
+		}
 		if (acquired) {
+			LARGE_INTEGER queueCopyStart = {};
+			LARGE_INTEGER queueCopyEnd = {};
+			if (measure) QueryPerformanceCounter(&queueCopyStart);
 			memcpy(pvBuffer, (void*)cameraBuffer[cameraBufferIndex]->m_pImageData, frameSize);
+			if (measure) QueryPerformanceCounter(&queueCopyEnd);
+			if (measure) diagnostics.queueCopyMs.Add(QpcElapsedMilliseconds(queueCopyStart, queueCopyEnd, qpcFrequency));
 			vr::VRPathsSet<UINT32>(
 				ulBlockContainer, vr::k_pathCameraFrameSize, frameSize, vr::k_unInt32PropertyTag);
 
@@ -448,12 +610,35 @@ void PimaxCamera::RunFrame() {
 				vr::k_unDoublePropertyTag);
 
 			vr::VRBlockQueue()->ReleaseWriteOnlyBlock(cameraBlockQueue, ulBlockContainer);
+			if (measure) ++diagnostics.queueDeliveries;
+		}
+		else if (measure) {
+			++diagnostics.queueFailures;
+		}
+		if (measure) {
+			LARGE_INTEGER queued = {};
+			QueryPerformanceCounter(&queued);
+			diagnostics.apiReturnToQueueMs.Add(QpcElapsedMilliseconds(acquisitionEnd, queued, qpcFrequency));
 		}
 
 		cameraFrameIndex++;
 
 		if (cameraSinkCallback) {
+			LARGE_INTEGER callbackStart = {};
+			LARGE_INTEGER callbackEnd = {};
+			if (measure) QueryPerformanceCounter(&callbackStart);
 			cameraSinkCallback->OnCameraVideoSinkCallback();
+			if (measure) {
+				QueryPerformanceCounter(&callbackEnd);
+				++diagnostics.callbacks;
+				diagnostics.sinkCallbackMs.Add(QpcElapsedMilliseconds(callbackStart, callbackEnd, qpcFrequency));
+			}
+		}
+		if (measure) {
+			LARGE_INTEGER finished = {};
+			QueryPerformanceCounter(&finished);
+			diagnostics.runDurationMs.Add(QpcElapsedMilliseconds(runStart, finished, qpcFrequency));
+			ReportDiagnostics(QpcSeconds(finished, qpcFrequency));
 		}
 	}
 }

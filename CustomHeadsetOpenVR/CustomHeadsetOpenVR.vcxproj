@@ -43,6 +43,9 @@
     <ClInclude Include="src\Helpers\PimaxCommon.h" />
     <ClInclude Include="src\Helpers\PimaxHandTracking.h" />
     <ClInclude Include="src\Helpers\PimaxCamera.h" />
+    <ClInclude Include="src\Helpers\PvrDiagnosticsCommon.h" />
+    <ClInclude Include="src\Helpers\PvrRuntimeDiagnostics.h" />
+    <ClInclude Include="src\Helpers\PvrCameraDiagnostics.h" />
     <ClInclude Include="src\HiddenArea\HiddenArea.h" />
     <ClInclude Include="src\Helpers\AAPVRBlocker.h" />
   </ItemGroup>

@@ -8,6 +8,7 @@
 #include <memory>
 
 #ifdef PVR_EXISTS
+#include "PvrCameraDiagnostics.h"
 // A driver for Pimax Video See Through (VST).
 // IVRCameraComponent is not officially documented.
 // See https://github.com/Rectus/openvr_camera_sim/blob/main/camera_component.cpp
@@ -45,6 +46,8 @@ public:
 	bool GetCameraIntrinsics(uint32_t nCameraIndex, vr::EVRTrackedCameraFrameType eFrameType, vr::HmdVector2_t* pFocalLength, vr::HmdVector2_t* pCenter, vr::EVRDistortionFunctionType* peDistortionType, double rCoefficients[vr::k_unMaxDistortionFunctionParameters]) override;
 
 private:
+	void ReportDiagnostics(double timeSeconds);
+
 	LARGE_INTEGER qpcFrequency = {};
 
 	uint32_t numCameras = 0;
@@ -66,5 +69,10 @@ private:
 	vr::CameraVideoStreamFrame_t* cameraBuffer[2] = { nullptr, nullptr };
 	std::atomic<size_t> cameraBufferIndex = 1;
 	vr::ICameraVideoSinkCallback* cameraSinkCallback = nullptr;
+	bool diagnosticsEnabled = false;
+	uint32_t lastPvrFrameIndex = 0;
+	double diagnosticsWindowStart = 0.0;
+	double lastRunFrameTime = 0.0;
+	PvrDiagnostics::CameraWindow diagnostics;
 };
 #endif // PVR_EXISTS
