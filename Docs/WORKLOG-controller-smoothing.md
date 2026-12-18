@@ -37,6 +37,6 @@
 
 - Preserved the published `feature/controller-jitter-controls` checkpoint and made this correction on the separate `fix/controller-smoothing-migration-parity` branch.
 - Aligned GUI legacy intensity recognition with native `PoseSmoothingMigration::Near`: the default `1.0` anchor is accepted when the absolute difference is at most `1e-9`.
-- Added matching native and GUI boundary tests for values just inside and outside the tolerance on both sides of `1.0`. Before the fix, the GUI regression failed for both inside values while the native suite passed.
+- Added matching native and GUI boundary tests for values just inside and outside the tolerance on both sides of `1.0`. With the old exact-equality gate restored, the GUI suite failed at the lower inside-boundary assertion (12 passed, 1 failed); the test callback stops at its first assertion failure. The native suite passed.
 - Native MSVC C++17 suite: **219 checks, 0 failed**. GUI command `npm --prefix CustomHeadsetGUI run test:smoothing`: TypeScript check succeeded and **13/13 tests passed**.
 - The tests are synthetic; no hardware testing was performed or needed for this settings migration change.
