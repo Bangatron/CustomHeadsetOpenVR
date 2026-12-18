@@ -43,6 +43,12 @@ The slider ranges from `0` (lowest smoothing) to `100` (highest smoothing), inte
 anchors. The toggle bypasses filtering when off. No spike holding, relocation detection, tracking-loss prediction/reacquisition,
 common-mode correction, or independent velocity validation is used.
 
+## Legacy source cleanup
+
+The compile-disabled correction-based implementation was removed from `PoseStabilizer.cpp`; the active continuous-filter implementation is
+unchanged. The former compile-disabled native test runner was also removed; the current `main()` continues to run the migration and
+controller-smoothing contract tests.
+
 ## Configuration and migration
 
 The current native and GUI schema contains exactly two keys:

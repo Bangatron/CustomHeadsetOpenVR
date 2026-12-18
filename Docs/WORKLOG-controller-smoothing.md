@@ -23,8 +23,12 @@
 - Build command: `cmd.exe /c call "C:\Program Files\Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat" && msbuild CustomHeadsetOpenVR.sln /m /p:Configuration=Release /p:Platform=x64 /p:SkipPostBuild=true /v:minimal` — exit code `0`, produced the x64 driver DLL. The normal post-build deployment was skipped because this environment has no SteamVR driver destination. Existing conversion warnings and a missing `vswhere.exe` notice were reported; no build errors occurred.
 - Hardware testing was **not performed**.
 
-## Notes and remaining cleanup
+## Verified cleanup milestone
 
-- The old correction implementation remains inside a compile-disabled `#if 0` region of `PoseStabilizer.cpp`, and the former native test runner is similarly disabled; these have no runtime effect but are residual source cleanup.
-- `.junie/plans/simplify-controller-jitter-smoothing.md` status metadata was updated as required by the execution workflow; `.junie/` is excluded from all commits and remains untracked.
-- No changes from Main or another worktree were imported. Hardware testing was not performed.
+- Removed the complete compile-disabled correction/glitch-rejection implementation from `PoseStabilizer.cpp`, including spike holding/rejection, relocation handling, loss prediction/reacquisition, common-mode tracking-space corrections, and velocity overrides. The active adaptive continuous-filter implementation is unchanged.
+- Removed the former compile-disabled legacy test runner from `Tests/PoseStabilizerTests.cpp`; the active `main()` still runs `TestLegacySettingsMigration` and `TestControllerSmoothingContract`.
+- Native MSVC C++17 synthetic suite: **215 checks, 0 failed**.
+- GUI command: `npm --prefix CustomHeadsetGUI run test:smoothing` — TypeScript check succeeded and **12/12 tests passed**.
+- Release x64 command: `MSBuild.exe CustomHeadsetOpenVR.sln /m /p:Configuration=Release /p:Platform=x64 /p:SkipPostBuild=true /v:minimal` — exit code `0`; post-build SteamVR deployment was skipped. Existing conversion/format warnings were reported in unrelated source files; no build errors occurred. The native compiler setup printed a non-fatal `vswhere.exe` lookup warning before initializing successfully.
+- `.junie/AGENTS.md` is the persistent local project-instruction file (untracked); `.junie/plans/simplify-controller-jitter-smoothing.md` is transient session metadata with a `sessionId`. Neither is source-controlled or included in this commit.
+- No changes from Main or the tracking worktree were imported. Hardware testing was not performed.
