@@ -28,10 +28,15 @@ export type Settings = {
   pimaxArtisan: PimaxArtisanConfig,
   generalHeadset: GeneralHeadsetConfig,
   customShader: CustomShaderConfig,
+  poseSmoothing: PoseSmoothingConfig,
   forceTracking: boolean,
   forceTrackingHeadsetOnly: boolean,
   takeCompositorScreenshots: boolean,
   watchDistortionProfiles: boolean,
+}
+export type PoseSmoothingConfig = {
+  enable: boolean,
+  sensitivity: number
 }
 export type StationaryDimmingConfig = {
   enable: boolean,

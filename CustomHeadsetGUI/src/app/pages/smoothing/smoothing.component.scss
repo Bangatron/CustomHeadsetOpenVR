@@ -1,0 +1,11 @@
+@use '../../../simple-form.scss' as sf;
+
+:host {
+    @include sf.formStyle();
+
+    .hint {
+        margin-top: 0.25rem;
+        font-size: 85%;
+        opacity: 0.7;
+    }
+}
