@@ -83,6 +83,17 @@ test('default-pruned current settings retain enable when sensitivity is omitted'
   assert.deepEqual(profiles.normalizePoseSmoothingSettings({ enable: false }), { enable: false, sensitivity: 0 });
 });
 
+test('missing smoothing settings use defaults', () => {
+  assert.deepEqual(profiles.normalizePoseSmoothingSettings(undefined), { enable: false, sensitivity: 0 });
+});
+
+test('mode-only incomplete legacy settings disable smoothing', () => {
+  assert.deepEqual(
+    profiles.normalizePoseSmoothingSettings({ enable: true, mode: 'adaptive' }),
+    { enable: false, sensitivity: 0 },
+  );
+});
+
 test('page provides one controller toggle and one sensitivity slider', () => {
   const html = read('src', 'app', 'pages', 'smoothing', 'smoothing.component.html');
   assert.equal((html.match(/<mat-slide-toggle\b/g) ?? []).length, 1);

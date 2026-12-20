@@ -69,7 +69,8 @@ inline PoseSmoothingMigration::LegacyConfig ReadLegacyConfig(const nlohmann::jso
 }  // namespace PoseSmoothingConfigJson
 
 inline void parsePoseSmoothingConfig(const nlohmann::json& data, PoseSmoothingConfig& config) {
-	const bool hasLegacyFields = data.contains("intensity") || data.contains("leftController") || data.contains("rightController");
+	const bool hasLegacyFields = data.contains("intensity") || data.contains("mode") ||
+		data.contains("leftController") || data.contains("rightController");
 	if (!data.contains("sensitivity") && hasLegacyFields) {
 		const PoseSmoothingMigration::Settings migrated = PoseSmoothingMigration::Migrate(PoseSmoothingConfigJson::ReadLegacyConfig(data));
 		config.enable = migrated.enable;

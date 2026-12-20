@@ -20,6 +20,10 @@ static int failures = 0;
 	} while (false)
 
 static void TestDefaultPrunedEnabledSettingRoundTrips() {
+	PoseSmoothingConfig missing;
+	parsePoseSmoothingConfig(json::object(), missing);
+	CHECK(!missing.enable && missing.sensitivity == 0.0, "missing settings should retain native defaults");
+
 	const json persisted = json::parse(R"({"enable":true})");
 	PoseSmoothingConfig loaded;
 	parsePoseSmoothingConfig(persisted, loaded);
@@ -54,12 +58,27 @@ static void TestLegacySettingsMigrate() {
 	PoseSmoothingConfig migrated;
 	parsePoseSmoothingConfig(legacy, migrated);
 	CHECK(migrated.enable && migrated.sensitivity == 50.0, "native legacy migration should preserve the matching medium preset");
+
+	json customLegacy = legacy;
+	customLegacy["rightController"]["positionBeta"] = 47.0;
+	parsePoseSmoothingConfig(customLegacy, migrated);
+	CHECK(migrated.enable && migrated.sensitivity == 0.0,
+		"native migration should preserve enabled state but use default sensitivity for an unknown legacy profile");
+}
+
+static void TestModeOnlyIncompleteLegacySettingsDisableSmoothing() {
+	const json incomplete = json::parse(R"({"enable":true,"mode":"adaptive"})");
+	PoseSmoothingConfig migrated;
+	parsePoseSmoothingConfig(incomplete, migrated);
+	CHECK(!migrated.enable && migrated.sensitivity == 0.0,
+		"native migration should disable smoothing for mode-only incomplete legacy settings");
 }
 
 int RunConfigPersistenceTests() {
 	TestDefaultPrunedEnabledSettingRoundTrips();
 	TestSensitivityRoundTripsAndClamps();
 	TestLegacySettingsMigrate();
+	TestModeOnlyIncompleteLegacySettingsDisableSmoothing();
 	std::printf("Config persistence: %d checks, %d failed\n", checks, failures);
 	return failures == 0 ? 0 : 1;
 }
