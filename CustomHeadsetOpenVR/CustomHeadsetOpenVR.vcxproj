@@ -20,6 +20,8 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\Config\Config.h" />
+    <ClInclude Include="src\Config\ConfigJson.h" />
+    <ClInclude Include="src\Config\PoseSmoothingMigration.h" />
     <ClInclude Include="src\Distortion\DistortionProfile.h" />
     <ClInclude Include="src\Distortion\NoneDistortionProfile.h" />
     <ClInclude Include="src\Distortion\PimaxDistortionProfile.h" />
@@ -35,6 +37,8 @@
     <ClInclude Include="src\Headsets\MeganeX8K.h" />
     <ClInclude Include="src\Headsets\PimaxLighthouse.h" />
     <ClInclude Include="src\Headsets\PimaxSlam.h" />
+    <ClInclude Include="src\Tracking\ControllerPoseSmoothing.h" />
+    <ClInclude Include="src\Tracking\PoseStabilizer.h" />
     <ClInclude Include="src\Helpers\PimaxCommon.h" />
     <ClInclude Include="src\Helpers\PimaxHandTracking.h" />
     <ClInclude Include="src\Helpers\PimaxCamera.h" />
@@ -56,6 +60,7 @@
     <ClCompile Include="..\ThirdParty\zlib\trees.c" />
     <ClCompile Include="..\ThirdParty\zlib\uncompr.c" />
     <ClCompile Include="src\Config\Config.cpp" />
+    <ClCompile Include="src\Tracking\PoseStabilizer.cpp" />
     <ClCompile Include="src\Config\ConfigLoader.cpp" />
     <ClCompile Include="src\Distortion\DistortionProfileConstructor.cpp" />
     <ClCompile Include="src\Distortion\PimaxDistortionProfile.cpp" />

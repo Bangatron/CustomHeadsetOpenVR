@@ -84,6 +84,18 @@
     <ClInclude Include="src\Config\Config.h">
       <Filter>Source Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\Config\ConfigJson.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Config\PoseSmoothingMigration.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Tracking\ControllerPoseSmoothing.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="src\Tracking\PoseStabilizer.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\Distortion\PimaxDistortionProfile.h">
       <Filter>Header Files</Filter>
     </ClInclude>
@@ -120,6 +132,9 @@
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\Config\Config.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="src\Tracking\PoseStabilizer.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
     <ClCompile Include="src\Config\ConfigLoader.cpp">
