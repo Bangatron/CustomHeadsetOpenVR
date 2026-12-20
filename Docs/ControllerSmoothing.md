@@ -25,4 +25,4 @@ git switch feature/controller-jitter-controls
 git rebase upstream/main
 ```
 
-To export the series outside the clone, run `git format-patch --binary upstream/main --output-directory <patch-directory> feature/controller-jitter-controls`. Apply it to a fresh upstream clone in filename order with `Get-ChildItem '<patch-directory>\*.patch' | Sort-Object Name | ForEach-Object { git am --3way $_.FullName }`. The series contains no PVR validity correction or tracking investigation code.
+To export the series outside the clone, run `git format-patch --binary upstream/main --output-directory <patch-directory> feature/controller-jitter-controls`. Apply it to a fresh upstream clone in filename order with `Get-ChildItem '<patch-directory>\*.patch' | Sort-Object Name | ForEach-Object { git am --3way --ignore-whitespace $_.FullName }`. The whitespace-tolerant application handles Windows CRLF checkouts. The series contains no PVR validity correction or tracking investigation code.
