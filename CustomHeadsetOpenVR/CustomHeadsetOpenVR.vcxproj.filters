@@ -72,6 +72,9 @@
     <ClInclude Include="src\Headsets\PimaxSlam.h">
       <Filter>Source Files</Filter>
     </ClInclude>
+    <ClInclude Include="src\Headsets\PvrPoseConversion.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClInclude Include="src\Helpers\PimaxCommon.h">
       <Filter>Source Files</Filter>
     </ClInclude>
