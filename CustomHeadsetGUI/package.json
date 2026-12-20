@@ -9,6 +9,7 @@
     "start:ng:zh": "ng serve --configuration=zh-Hant",
     "start:ng:ja": "ng serve --configuration=ja",
     "build:ng": "node generate-env.js && ng build",
+    "test:smoothing": "node tests/build.mjs && node --test tests/smoothing-component.test.mjs tests/smoothing-profiles.test.mjs",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "tauri": "tauri"
