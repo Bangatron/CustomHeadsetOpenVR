@@ -23,4 +23,4 @@ git switch fix/sboys-controller-tracking
 git rebase upstream/main
 ```
 
-To export the series outside the clone, run `git format-patch --binary upstream/main --output-directory <patch-directory> fix/sboys-controller-tracking`. Apply it to a fresh upstream clone in filename order with `Get-ChildItem '<patch-directory>\*.patch' | Sort-Object Name | ForEach-Object { git am --3way $_.FullName }`. The series contains no smoothing runtime, configuration, migration, GUI, or tests.
+To export the series outside the clone, run `git format-patch --binary upstream/main --output-directory <patch-directory> fix/sboys-controller-tracking`. Apply it to a fresh upstream clone in filename order with `Get-ChildItem '<patch-directory>\*.patch' | Sort-Object Name | ForEach-Object { git am --3way --ignore-whitespace $_.FullName }`. The whitespace-tolerant application handles Windows CRLF checkouts. The series contains no smoothing runtime, configuration, migration, GUI, or tests.
