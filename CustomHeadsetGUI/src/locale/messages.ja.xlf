@@ -1710,6 +1710,10 @@
         <source>Controls how strongly the filter reduces tracking jitter. Higher values apply stronger smoothing.</source>
         <target state="translated">フィルターがトラッキングの揺れをどの程度抑えるかを調整します。値が高いほど、より強く平滑化されます。</target>
       </trans-unit>
+      <trans-unit id="941728019875035935" datatype="html">
+        <source>Smoothing</source>
+        <target state="translated">スムージング</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>

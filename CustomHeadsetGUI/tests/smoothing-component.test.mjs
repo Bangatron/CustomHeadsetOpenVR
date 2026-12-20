@@ -56,6 +56,7 @@ test('smoothing labels use accessible info tips and the requested descriptions',
 
   for (const locale of ['messages.ja.xlf', 'messages.zh-Hant.xlf']) {
     const catalog = fs.readFileSync(path.join(root, 'src', 'locale', locale), 'utf8');
+    assert.match(catalog, /<source>Smoothing<\/source>/);
     assert.match(catalog, /id="controllerSmoothingLabel"/);
     assert.match(catalog, /id="controllerSmoothingDescription"/);
     assert.match(catalog, /id="controllerSmoothingStrengthLabel"/);

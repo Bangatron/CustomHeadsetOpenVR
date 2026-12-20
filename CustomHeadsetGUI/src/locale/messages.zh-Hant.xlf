@@ -1710,6 +1710,10 @@
         <source>Controls how strongly the filter reduces tracking jitter. Higher values apply stronger smoothing.</source>
         <target state="translated">控制濾波器降低追蹤抖動的強度。數值越高，平滑效果越強。</target>
       </trans-unit>
+      <trans-unit id="941728019875035935" datatype="html">
+        <source>Smoothing</source>
+        <target state="translated">平滑化</target>
+      </trans-unit>
     </body>
   </file>
 </xliff>
