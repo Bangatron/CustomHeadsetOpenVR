@@ -14,6 +14,7 @@
 #include "../Driver/DeviceProvider.h"
 #include "EyeTrackingOutput.h"
 #include "MiscHelper.h"
+#include "../Telemetry/TelemetryRecorder.h"
 
 // For "hmd_buttons" config. Not in PVR SDK.
 enum class HmdButton : int {
@@ -443,6 +444,11 @@ static bool EnsurePvrSession(bool forceTryConnect = false) {
 		if (pvr_createSession(s_pvr, &s_pvrSession) != pvr_success) {
 			return false;
 		}
+		auto& telemetryRecorder = CaappTelemetry::Recorder::Instance();
+		if (telemetryRecorder.StartForPvrSession()) {
+			telemetryRecorder.RecordLifecycle(CaappTelemetry::LifecycleEvent::PvrSessionCreated,
+				-1, -1, 0, 0, pvr_getTimeSeconds(s_pvr));
+		}
 	}
 	
 	shared_lock_guard<std::shared_mutex> lock(PimaxCommon::pvrLock);
@@ -576,6 +582,10 @@ void PvrThread(){
 				if (wasEverSuccessful) {
 					DriverLog("Destroying PVR session");
 				}
+				CaappTelemetry::Recorder::Instance().RecordLifecycle(
+					CaappTelemetry::LifecycleEvent::PvrSessionTerminated,
+					-1, -1, 0, 0, pvr_getTimeSeconds(s_pvr));
+				CaappTelemetry::Recorder::Instance().StopForPvrSession();
 				pvr_destroySession(s_pvrSession);
 				pvr_shutdown(s_pvr);
 				s_info.pvrConnected = false;

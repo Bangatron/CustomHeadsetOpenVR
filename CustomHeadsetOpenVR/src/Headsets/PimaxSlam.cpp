@@ -6,6 +6,7 @@
 #include "../Helpers/PimaxCamera.h"
 #include "../Helpers/PimaxHandTracking.h"
 #include "../Helpers/MiscHelper.h"
+#include "../Telemetry/TelemetryRecorder.h"
 #include "../Helpers/vr_blockqueue.h"
 
 #include <DirectXMath.h>
@@ -166,6 +167,25 @@ public:
 		deviceIndex = vr::k_unTrackedDeviceIndexInvalid;
 	}
 
+	void SetRegistered(bool registered) {
+		isRegistered = registered;
+		CaappTelemetry::Recorder::Instance().RecordLifecycle(
+			CaappTelemetry::LifecycleEvent::ControllerRegistered,
+			static_cast<int32_t>(role), static_cast<int32_t>(deviceIndex), registered ? 1 : 0);
+	}
+
+	void SetPvrDeviceConnected(bool connected) {
+		if (pvrDeviceConnected != connected) {
+			const auto event = connected ?
+				(hasSeenPvrConnection ? CaappTelemetry::LifecycleEvent::ControllerReconnected : CaappTelemetry::LifecycleEvent::ControllerConnected) :
+				CaappTelemetry::LifecycleEvent::ControllerDisconnected;
+			pvrDeviceConnected = connected;
+			hasSeenPvrConnection = hasSeenPvrConnection || connected;
+			CaappTelemetry::Recorder::Instance().RecordLifecycle(
+				event, static_cast<int32_t>(role), static_cast<int32_t>(deviceIndex), connected ? 1 : 0);
+		}
+	}
+
 	void EnterStandby() override {
 	}
 
@@ -206,6 +226,8 @@ public:
 		const auto side = role == vr::TrackedControllerRole_LeftHand ? 0 : 1;
 
 		if (deviceIndex != vr::k_unTrackedDeviceIndexInvalid) {
+			CaappTelemetry::Recorder::Instance().RecordInputSample(
+				inputState, side, static_cast<int32_t>(deviceIndex), static_cast<int32_t>(role));
 			const vr::PropertyContainerHandle_t container =
 				vr::VRProperties()->TrackedDeviceToPropertyContainer(deviceIndex);
 
@@ -261,13 +283,21 @@ public:
 		}
 	}
 
-	void UpdateTrackingState(const pvrPoseStatef& poseState) {
+	void UpdateTrackingState(const pvrPoseStatef& poseState, CaappTelemetry::TrackingSample* telemetrySample) {
 		const auto pvrNow = PimaxCommon::GetPvrTime();
+		const uint32_t side = role == vr::TrackedControllerRole_LeftHand ? 0 : 1;
 
 		vr::DriverPose_t pose = {};
 		pose.qWorldFromDriverRotation.w = pose.qDriverFromHeadRotation.w = pose.qRotation.w = 1.0;
 		if (deviceIndex != vr::k_unTrackedDeviceIndexInvalid) {
+			const bool wasConnected = isConnected;
 			isConnected = isConnected || (poseState.StatusFlags & pvrStatus_OrientationTracked);
+			if (telemetrySample && !wasConnected && isConnected) {
+				CaappTelemetry::Recorder::Instance().RecordLifecycle(
+					CaappTelemetry::LifecycleEvent::ControllerTrackingAcquired,
+					static_cast<int32_t>(role), static_cast<int32_t>(deviceIndex), 1,
+					poseState.StatusFlags, pvrNow);
+			}
 			pose.deviceIsConnected = isConnected;
 			pose.result = vr::TrackingResult_Running_OutOfRange;
 
@@ -302,6 +332,15 @@ public:
 
 				pose.poseIsValid = true;
 				pose.result = vr::TrackingResult_Running_OK;
+			}
+			if (telemetrySample) {
+				auto& controllerSample = telemetrySample->controllers[side];
+				CaappTelemetry::CopySteamPose(pose, controllerSample.steam);
+				controllerSample.steamDeviceIndex = static_cast<int32_t>(deviceIndex);
+				controllerSample.role = static_cast<int32_t>(role);
+				controllerSample.isRegistered = isRegistered ? 1 : 0;
+				controllerSample.driverConnected = pose.deviceIsConnected ? 1 : 0;
+				controllerSample.pvrDeviceConnected = pvrDeviceConnected ? 1 : 0;
 			}
 			vr::VRServerDriverHost()->TrackedDevicePoseUpdated(deviceIndex, pose, sizeof(pose));
 		}
@@ -340,6 +379,9 @@ private:
 	vr::TrackedDeviceIndex_t deviceIndex = vr::k_unTrackedDeviceIndexInvalid;
 	vr::VRInputComponentHandle_t components[ComponentCount] = {};
 	bool isConnected = false;
+	bool isRegistered = false;
+	bool pvrDeviceConnected = false;
+	bool hasSeenPvrConnection = false;
 
 	DirectX::XMMATRIX poseOffset = DirectX::XMMatrixIdentity();
 };
@@ -487,6 +529,9 @@ void PimaxSlamDriver::RunPvrBackground() {
 		{
 			// Protects creation of s_controllerDriver[] and setting the isConnected flag inside PimaxCrystalControllerDriver.
 			std::unique_lock lock(s_controllerDriverMutex);
+			if (s_controllerDriver[side]) {
+				s_controllerDriver[side]->SetPvrDeviceConnected(isActive);
+			}
 
 			if (isActive) {
 				if (!s_controllerDriver[side]) {
@@ -495,8 +540,9 @@ void PimaxSlamDriver::RunPvrBackground() {
 						s_controllerDriver[side] = std::make_unique<PimaxCrystalControllerDriver>(
 							side == 0 ? vr::TrackedControllerRole_LeftHand : vr::TrackedControllerRole_RightHand);
 
-						vr::VRServerDriverHost()->TrackedDeviceAdded(
+						const bool isRegistered = vr::VRServerDriverHost()->TrackedDeviceAdded(
 							side == 0 ? "PIMAXLEFT" : "PIMAXRIGHT", vr::TrackedDeviceClass_Controller, s_controllerDriver[side].get());
+						s_controllerDriver[side]->SetRegistered(isRegistered);
 					}
 				}
 			}
@@ -590,6 +636,10 @@ void PimaxSlamDriver::PvrTrackingThread() {
 	
 	bool hasRecentered = false;
 	double trackingSinceTime = 0;
+	bool hasPreviousHmdTrackingState = false;
+	bool previousHmdFullyTracked = false;
+	int64_t previousQueryStartQpc = 0;
+	const uint64_t qpcFrequency = CaappTelemetry::Recorder::Instance().QpcFrequency();
 
 	while (true) {
 		WaitForSingleObject(timer, 100);
@@ -598,11 +648,58 @@ void PimaxSlamDriver::PvrTrackingThread() {
 		}
 
 		const auto pvrNow = GetPvrTime();
+		auto& telemetryRecorder = CaappTelemetry::Recorder::Instance();
+		const bool telemetryEnabled = telemetryRecorder.IsRecording();
+		LARGE_INTEGER lockWaitStart = {};
+		if (telemetryEnabled) {
+			QueryPerformanceCounter(&lockWaitStart);
+		}
 
 		pvrTrackingState trackingState = {};
+		int64_t lockAcquiredQpc = 0;
+		int64_t queryStartQpc = 0;
+		int64_t queryCompleteQpc = 0;
+		pvrResult trackingQueryResult = pvr_success;
 		{
 			shared_lock_guard<std::shared_mutex> lock(PimaxCommon::pvrLock);
-			pvr_getTrackingState(GetPvrSession(), pvrNow, &trackingState);
+			if (telemetryEnabled) {
+				LARGE_INTEGER qpc = {};
+				QueryPerformanceCounter(&qpc);
+				lockAcquiredQpc = queryStartQpc = qpc.QuadPart;
+				trackingQueryResult = pvr_getTrackingState(GetPvrSession(), pvrNow, &trackingState);
+				QueryPerformanceCounter(&qpc);
+				queryCompleteQpc = qpc.QuadPart;
+			}
+			else {
+				pvr_getTrackingState(GetPvrSession(), pvrNow, &trackingState);
+			}
+		}
+
+		CaappTelemetry::TrackingSample telemetrySample = {};
+		if (telemetryEnabled) {
+			telemetrySample.sampleId = telemetryRecorder.NextSampleId();
+			telemetrySample.qpcTimestamp = queryStartQpc;
+			telemetrySample.qpcFrequency = qpcFrequency;
+			telemetrySample.pvrTimeAtQuery = pvrNow;
+			telemetrySample.queryStartQpc = queryStartQpc;
+			telemetrySample.queryCompleteQpc = queryCompleteQpc;
+			telemetrySample.lockWaitTicks = lockAcquiredQpc - lockWaitStart.QuadPart;
+			telemetrySample.queryDurationTicks = queryCompleteQpc - queryStartQpc;
+			telemetrySample.updateIntervalTicks = previousQueryStartQpc ? queryStartQpc - previousQueryStartQpc : 0;
+			telemetrySample.pvrQueryResult = static_cast<int32_t>(trackingQueryResult);
+			previousQueryStartQpc = queryStartQpc;
+			CaappTelemetry::CopyPvrPose(trackingState.HeadPose, telemetrySample.hmd.pvr);
+			telemetrySample.hmd.steamDeviceIndex = static_cast<int32_t>(deviceIndex);
+			telemetrySample.hmd.role = static_cast<int32_t>(vr::TrackedControllerRole_Invalid);
+			telemetrySample.hmd.isRegistered = deviceIndex != vr::k_unTrackedDeviceIndexInvalid ? 1 : 0;
+			telemetrySample.hmd.driverConnected = 1;
+			telemetrySample.hmd.pvrDeviceConnected = 1;
+			for (uint32_t side = 0; side < 2; side++) {
+				CaappTelemetry::CopyPvrPose(trackingState.HandPoses[side], telemetrySample.controllers[side].pvr);
+				telemetrySample.controllers[side].steamDeviceIndex = -1;
+				telemetrySample.controllers[side].role = static_cast<int32_t>(side == 0 ?
+					vr::TrackedControllerRole_LeftHand : vr::TrackedControllerRole_RightHand);
+			}
 		}
 		
 		if((trackingState.HeadPose.StatusFlags & 2) == 0 || trackingSinceTime == 0){
@@ -618,6 +715,23 @@ void PimaxSlamDriver::PvrTrackingThread() {
 			pvr_recenterTrackingOrigin(GetPvrSession());
 			DriverLog("Recentered PVR tracking");
 			hasRecentered = true;
+			if (telemetryEnabled) {
+				telemetryRecorder.RecordLifecycle(CaappTelemetry::LifecycleEvent::TrackingRecentered,
+					-1, static_cast<int32_t>(deviceIndex), 0, trackingState.HeadPose.StatusFlags, pvrNow);
+			}
+		}
+
+		if (telemetryEnabled) {
+			const uint32_t trackedFlags = pvrStatus_OrientationTracked | pvrStatus_PositionTracked;
+			const bool hmdFullyTracked = (trackingState.HeadPose.StatusFlags & trackedFlags) == trackedFlags;
+			if (!hasPreviousHmdTrackingState || hmdFullyTracked != previousHmdFullyTracked) {
+				telemetryRecorder.RecordLifecycle(
+					hmdFullyTracked ? CaappTelemetry::LifecycleEvent::HmdTrackingRegained : CaappTelemetry::LifecycleEvent::HmdTrackingLost,
+					-1, static_cast<int32_t>(deviceIndex), hmdFullyTracked ? 1 : 0,
+					trackingState.HeadPose.StatusFlags, pvrNow);
+				hasPreviousHmdTrackingState = true;
+				previousHmdFullyTracked = hmdFullyTracked;
+			}
 		}
 
 		// Update the headset pose.
@@ -648,6 +762,9 @@ void PimaxSlamDriver::PvrTrackingThread() {
 				pose.poseIsValid = true;
 				pose.result = vr::TrackingResult_Running_OK;
 			}
+			if (telemetryEnabled) {
+				CaappTelemetry::CopySteamPose(pose, telemetrySample.hmd.steam);
+			}
 			vr::VRServerDriverHost()->TrackedDevicePoseUpdated(deviceIndex, pose, sizeof(pose));
 		}
 
@@ -656,9 +773,13 @@ void PimaxSlamDriver::PvrTrackingThread() {
 
 			for (uint32_t side = 0; side < 2; side++) {
 				if (s_controllerDriver[side]) {
-					s_controllerDriver[side]->UpdateTrackingState(trackingState.HandPoses[side]);
+					s_controllerDriver[side]->UpdateTrackingState(
+						trackingState.HandPoses[side], telemetryEnabled ? &telemetrySample : nullptr);
 				}
 			}
+		}
+		if (telemetryEnabled) {
+			telemetryRecorder.RecordTrackingSample(telemetrySample);
 		}
 
 		// Update the hand tracking state.
