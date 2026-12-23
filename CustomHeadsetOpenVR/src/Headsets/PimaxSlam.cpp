@@ -167,14 +167,15 @@ public:
 		deviceIndex = vr::k_unTrackedDeviceIndexInvalid;
 	}
 
-	void SetRegistered(bool registered) {
+	void SetRegistered(bool registered, CaappTelemetry::Recorder::SessionToken sessionToken) {
 		isRegistered = registered;
 		CaappTelemetry::Recorder::Instance().RecordLifecycle(
+			sessionToken,
 			CaappTelemetry::LifecycleEvent::ControllerRegistered,
 			static_cast<int32_t>(role), static_cast<int32_t>(deviceIndex), registered ? 1 : 0);
 	}
 
-	void SetPvrDeviceConnected(bool connected) {
+	void SetPvrDeviceConnected(bool connected, CaappTelemetry::Recorder::SessionToken sessionToken) {
 		if (pvrDeviceConnected != connected) {
 			const auto event = connected ?
 				(hasSeenPvrConnection ? CaappTelemetry::LifecycleEvent::ControllerReconnected : CaappTelemetry::LifecycleEvent::ControllerConnected) :
@@ -182,6 +183,7 @@ public:
 			pvrDeviceConnected = connected;
 			hasSeenPvrConnection = hasSeenPvrConnection || connected;
 			CaappTelemetry::Recorder::Instance().RecordLifecycle(
+				sessionToken,
 				event, static_cast<int32_t>(role), static_cast<int32_t>(deviceIndex), connected ? 1 : 0);
 		}
 	}
@@ -221,13 +223,14 @@ public:
 		}
 	}
 
-	void UpdateInputState(const pvrInputState& inputState) {
+	void UpdateInputState(const pvrInputState& inputState, pvrResult queryResult,
+		CaappTelemetry::Recorder::SessionToken sessionToken) {
 		const auto pvrNow = PimaxCommon::GetPvrTime();
 		const auto side = role == vr::TrackedControllerRole_LeftHand ? 0 : 1;
 
 		if (deviceIndex != vr::k_unTrackedDeviceIndexInvalid) {
 			CaappTelemetry::Recorder::Instance().RecordInputSample(
-				inputState, side, static_cast<int32_t>(deviceIndex), static_cast<int32_t>(role));
+				inputState, queryResult, side, static_cast<int32_t>(deviceIndex), static_cast<int32_t>(role), sessionToken);
 			const vr::PropertyContainerHandle_t container =
 				vr::VRProperties()->TrackedDeviceToPropertyContainer(deviceIndex);
 
@@ -283,7 +286,8 @@ public:
 		}
 	}
 
-	void UpdateTrackingState(const pvrPoseStatef& poseState, CaappTelemetry::TrackingSample* telemetrySample) {
+	void UpdateTrackingState(const pvrPoseStatef& poseState, CaappTelemetry::TrackingSample* telemetrySample,
+		CaappTelemetry::Recorder::SessionToken sessionToken) {
 		const auto pvrNow = PimaxCommon::GetPvrTime();
 		const uint32_t side = role == vr::TrackedControllerRole_LeftHand ? 0 : 1;
 
@@ -294,6 +298,7 @@ public:
 			isConnected = isConnected || (poseState.StatusFlags & pvrStatus_OrientationTracked);
 			if (telemetrySample && !wasConnected && isConnected) {
 				CaappTelemetry::Recorder::Instance().RecordLifecycle(
+					sessionToken,
 					CaappTelemetry::LifecycleEvent::ControllerTrackingAcquired,
 					static_cast<int32_t>(role), static_cast<int32_t>(deviceIndex), 1,
 					poseState.StatusFlags, pvrNow);
@@ -461,6 +466,11 @@ void PimaxSlamDriver::SubDeactivate() {
 	pimaxHandTracking.Stop();
 }
 
+void PimaxSlamDriver::PrepareForPvrSessionShutdown() {
+	StopPvrTracking();
+	StopEyeTracking();
+}
+
 void PimaxSlamDriver::RunFrame() {
 	if(!isActive){
 		// don't do anything if not the active device
@@ -516,8 +526,10 @@ void PimaxSlamDriver::RunPvrBackground() {
 	pvr_setIntConfig(GetPvrSession(), "view_rotation_fix", GetConfig().parallelProjection);
 	
 	// Update controller state and buttons.
+	auto& telemetryRecorder = CaappTelemetry::Recorder::Instance();
+	const auto telemetrySessionToken = telemetryRecorder.CaptureSessionToken();
 	pvrInputState inputState = {};
-	pvr_getInputState(GetPvrSession(), &inputState);
+	const pvrResult inputQueryResult = pvr_getInputState(GetPvrSession(), &inputState);
 
 	for (uint32_t side = 0; side < 2; side++) {
 		// Detect controllers.
@@ -530,7 +542,7 @@ void PimaxSlamDriver::RunPvrBackground() {
 			// Protects creation of s_controllerDriver[] and setting the isConnected flag inside PimaxCrystalControllerDriver.
 			std::unique_lock lock(s_controllerDriverMutex);
 			if (s_controllerDriver[side]) {
-				s_controllerDriver[side]->SetPvrDeviceConnected(isActive);
+				s_controllerDriver[side]->SetPvrDeviceConnected(isActive, telemetrySessionToken);
 			}
 
 			if (isActive) {
@@ -542,7 +554,7 @@ void PimaxSlamDriver::RunPvrBackground() {
 
 						const bool isRegistered = vr::VRServerDriverHost()->TrackedDeviceAdded(
 							side == 0 ? "PIMAXLEFT" : "PIMAXRIGHT", vr::TrackedDeviceClass_Controller, s_controllerDriver[side].get());
-						s_controllerDriver[side]->SetRegistered(isRegistered);
+						s_controllerDriver[side]->SetRegistered(isRegistered, telemetrySessionToken);
 					}
 				}
 			}
@@ -552,7 +564,7 @@ void PimaxSlamDriver::RunPvrBackground() {
 		}
 
 		if (s_controllerDriver[side]) {
-			s_controllerDriver[side]->UpdateInputState(inputState);
+			s_controllerDriver[side]->UpdateInputState(inputState, inputQueryResult, telemetrySessionToken);
 		}
 	}
 	
@@ -610,15 +622,21 @@ void PimaxSlamDriver::HandleEvent(const vr::VREvent_t& event) {
 }
 
 void PimaxSlamDriver::StartPvrTracking() {
+	std::lock_guard<std::mutex> trackingLock(pvrTrackingThreadMutex);
+	if (PimaxCommon::IsPvrSessionShuttingDown()) {
+		return;
+	}
 	shared_lock_guard<std::shared_mutex> lock(PimaxCommon::pvrLock);
-	if (GetPvrSession() && !pvrTrackingRunning.exchange(true) ) {
+	if (!PimaxCommon::IsPvrSessionShuttingDown() && GetPvrSession() && !pvrTrackingRunning.exchange(true)) {
 		DriverLog("Starting PVR tracking thread");
 		pvrTrackingThread = std::thread(&PimaxSlamDriver::PvrTrackingThread, this);
 	}
 }
 
 void PimaxSlamDriver::StopPvrTracking() {
-	if (pvrTrackingRunning.exchange(false) && pvrTrackingThread.joinable()) {
+	std::lock_guard<std::mutex> trackingLock(pvrTrackingThreadMutex);
+	pvrTrackingRunning.store(false, std::memory_order_release);
+	if (pvrTrackingThread.joinable()) {
 		DriverLog("Stopping PVR tracking thread");
 		pvrTrackingThread.join();
 		pvrTrackingThread = {};
@@ -649,7 +667,8 @@ void PimaxSlamDriver::PvrTrackingThread() {
 
 		const auto pvrNow = GetPvrTime();
 		auto& telemetryRecorder = CaappTelemetry::Recorder::Instance();
-		const bool telemetryEnabled = telemetryRecorder.IsRecording();
+		const auto telemetrySessionToken = telemetryRecorder.CaptureSessionToken();
+		const bool telemetryEnabled = telemetrySessionToken != CaappTelemetry::Recorder::InvalidSessionToken;
 		LARGE_INTEGER lockWaitStart = {};
 		if (telemetryEnabled) {
 			QueryPerformanceCounter(&lockWaitStart);
@@ -716,7 +735,8 @@ void PimaxSlamDriver::PvrTrackingThread() {
 			DriverLog("Recentered PVR tracking");
 			hasRecentered = true;
 			if (telemetryEnabled) {
-				telemetryRecorder.RecordLifecycle(CaappTelemetry::LifecycleEvent::TrackingRecentered,
+				telemetryRecorder.RecordLifecycle(telemetrySessionToken,
+					CaappTelemetry::LifecycleEvent::TrackingRecentered,
 					-1, static_cast<int32_t>(deviceIndex), 0, trackingState.HeadPose.StatusFlags, pvrNow);
 			}
 		}
@@ -726,6 +746,7 @@ void PimaxSlamDriver::PvrTrackingThread() {
 			const bool hmdFullyTracked = (trackingState.HeadPose.StatusFlags & trackedFlags) == trackedFlags;
 			if (!hasPreviousHmdTrackingState || hmdFullyTracked != previousHmdFullyTracked) {
 				telemetryRecorder.RecordLifecycle(
+					telemetrySessionToken,
 					hmdFullyTracked ? CaappTelemetry::LifecycleEvent::HmdTrackingRegained : CaappTelemetry::LifecycleEvent::HmdTrackingLost,
 					-1, static_cast<int32_t>(deviceIndex), hmdFullyTracked ? 1 : 0,
 					trackingState.HeadPose.StatusFlags, pvrNow);
@@ -774,12 +795,12 @@ void PimaxSlamDriver::PvrTrackingThread() {
 			for (uint32_t side = 0; side < 2; side++) {
 				if (s_controllerDriver[side]) {
 					s_controllerDriver[side]->UpdateTrackingState(
-						trackingState.HandPoses[side], telemetryEnabled ? &telemetrySample : nullptr);
+						trackingState.HandPoses[side], telemetryEnabled ? &telemetrySample : nullptr, telemetrySessionToken);
 				}
 			}
 		}
 		if (telemetryEnabled) {
-			telemetryRecorder.RecordTrackingSample(telemetrySample);
+			telemetryRecorder.RecordTrackingSample(telemetrySample, telemetrySessionToken);
 		}
 
 		// Update the hand tracking state.

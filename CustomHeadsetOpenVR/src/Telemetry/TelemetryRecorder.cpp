@@ -20,7 +20,7 @@ namespace CaappTelemetry {
 		constexpr uint32_t RecordTypeInput = 2;
 		constexpr uint32_t RecordTypeLifecycle = 3;
 		constexpr uint32_t RecordTypeFooter = 0xFFFF;
-		constexpr uint16_t RecordingFormatVersion = 1;
+		constexpr uint16_t RecordingFormatVersion = 2;
 		constexpr uint32_t EndianMarker = 0x01020304;
 
 		#pragma pack(push, 1)
@@ -65,8 +65,30 @@ namespace CaappTelemetry {
 	static_assert(sizeof(SteamPoseSample) == 280, "Unexpected SteamVR pose layout");
 	static_assert(sizeof(DeviceSample) == 380, "Unexpected device sample layout");
 	static_assert(sizeof(TrackingSample) == 1228, "Unexpected tracking sample layout");
-	static_assert(sizeof(InputSample) == 56, "Unexpected input sample layout");
+	static_assert(sizeof(InputSample) == 60, "Unexpected v2 input sample layout");
 	static_assert(sizeof(LifecycleSample) == 32, "Unexpected lifecycle sample layout");
+	static_assert(sizeof(FileFooter) == 24, "Unexpected CAAPP footer layout");
+
+	class Recorder::SubmissionGuard {
+	public:
+		SubmissionGuard(Recorder& recorder, SessionToken sessionToken)
+			: recorder(recorder), admitted(recorder.TryEnterSubmission(sessionToken)) {
+		}
+
+		~SubmissionGuard() {
+			if (admitted) {
+				recorder.LeaveSubmission();
+			}
+		}
+
+		explicit operator bool() const {
+			return admitted;
+		}
+
+	private:
+		Recorder& recorder;
+		bool admitted;
+	};
 
 	Recorder& Recorder::Instance() {
 		static Recorder recorder;
@@ -92,9 +114,16 @@ namespace CaappTelemetry {
 
 	bool Recorder::StartForPvrSession() {
 		std::lock_guard<std::mutex> stateLock(stateMutex);
-		if (recording.load()) {
+		if (IsRecording()) {
 			return true;
 		}
+		const uint64_t previousState = submissionState.load(std::memory_order_acquire);
+		const uint32_t previousGeneration = static_cast<uint32_t>((previousState >> 32) & SubmissionGenerationMask);
+		if (previousGeneration == SubmissionGenerationMask) {
+			DriverLog("CAAPP telemetry disabled: session generation limit reached");
+			return false;
+		}
+		const uint32_t nextGeneration = previousGeneration + 1;
 		if (!IsEnabledByEnvironment()) {
 			return false;
 		}
@@ -181,20 +210,19 @@ namespace CaappTelemetry {
 			qpcFrequency = frequency.QuadPart;
 			stopRequested = false;
 			ioFailed = false;
-			recording = true;
 			try {
 				writerThread = std::thread(&Recorder::WriterThread, this);
 			}
 			catch (...) {
-				recording = false;
 				file.close();
 				CloseHandle(static_cast<HANDLE>(wakeEvent));
 				wakeEvent = nullptr;
 				queue.reset();
 				throw;
 			}
+			submissionState.store(static_cast<uint64_t>(nextGeneration) << 32, std::memory_order_release);
 
-			RecordLifecycle(LifecycleEvent::RecorderStarted, -1, -1, 0, 0, 0.0);
+			RecordLifecycle(CaptureSessionToken(), LifecycleEvent::RecorderStarted, -1, -1, 0, 0, 0.0);
 			DriverLog("CAAPP telemetry recording to %s", recordingPath.string().c_str());
 			return true;
 		}
@@ -206,17 +234,21 @@ namespace CaappTelemetry {
 
 	void Recorder::StopForPvrSession() {
 		std::lock_guard<std::mutex> stateLock(stateMutex);
-		if (!recording.load() && !writerThread.joinable()) {
+		if (!writerThread.joinable()) {
 			return;
 		}
 
-		if (recording.load()) {
-			RecordLifecycle(LifecycleEvent::RecorderStopped);
+		const uint64_t previousState = submissionState.fetch_or(SubmissionClosedBit, std::memory_order_acq_rel);
+		const bool wasRecording = (previousState & SubmissionClosedBit) == 0;
+		while ((submissionState.load(std::memory_order_acquire) & SubmissionCountMask) != 0) {
+			std::this_thread::yield();
 		}
-		recording = false;
+		if (wasRecording) {
+			AppendShutdownLifecycleRecord();
+		}
 		{
 			std::lock_guard<std::mutex> queueLock(queueMutex);
-			stopRequested = true;
+			stopRequested.store(true, std::memory_order_release);
 		}
 		if (wakeEvent) {
 			SetEvent(static_cast<HANDLE>(wakeEvent));
@@ -235,24 +267,33 @@ namespace CaappTelemetry {
 	}
 
 	bool Recorder::IsRecording() const {
-		return recording.load(std::memory_order_relaxed);
+		return CaptureSessionToken() != InvalidSessionToken;
 	}
 
-	uint64_t Recorder::NextSampleId() {
-		return nextTrackingSampleId.fetch_add(1, std::memory_order_relaxed);
+	Recorder::SessionToken Recorder::CaptureSessionToken() const {
+		const uint64_t state = submissionState.load(std::memory_order_acquire);
+		if (state & SubmissionClosedBit) {
+			return InvalidSessionToken;
+		}
+		return static_cast<SessionToken>((state >> 32) & SubmissionGenerationMask);
 	}
 
 	uint64_t Recorder::QpcFrequency() const {
 		return qpcFrequency.load(std::memory_order_relaxed);
 	}
 
-	void Recorder::RecordTrackingSample(TrackingSample& sample) {
-		TrySubmit(RecordTypeTracking, sample.qpcTimestamp, &sample, sizeof(sample), true);
+	uint64_t Recorder::NextSampleId() {
+		return nextTrackingSampleId.fetch_add(1, std::memory_order_relaxed);
 	}
 
-	void Recorder::RecordInputSample(const pvrInputState& input, uint32_t side, int32_t deviceIndex, int32_t role) {
-		if (side >= 2 || !IsRecording()) {
-			return;
+	bool Recorder::RecordTrackingSample(TrackingSample& sample, SessionToken sessionToken) {
+		return TrySubmit(sessionToken, RecordTypeTracking, sample.qpcTimestamp, &sample, sizeof(sample), true);
+	}
+
+	bool Recorder::RecordInputSample(const pvrInputState& input, pvrResult queryResult, uint32_t side,
+		int32_t deviceIndex, int32_t role, SessionToken sessionToken) {
+		if (side >= 2 || sessionToken == InvalidSessionToken) {
+			return false;
 		}
 
 		InputSample sample = {};
@@ -267,15 +308,15 @@ namespace CaappTelemetry {
 		sample.joystick[1] = input.JoyStick[side].y;
 		sample.buttons = input.HandButtons[side];
 		sample.touches = input.HandTouches[side];
-		TrySubmit(RecordTypeInput, sample.qpcTimestamp, &sample, sizeof(sample), false);
+		sample.pvrQueryResult = static_cast<int32_t>(queryResult);
+		return TrySubmit(sessionToken, RecordTypeInput, sample.qpcTimestamp, &sample, sizeof(sample), false);
 	}
 
-	void Recorder::RecordLifecycle(LifecycleEvent event, int32_t role, int32_t deviceIndex,
+	bool Recorder::RecordLifecycle(SessionToken sessionToken, LifecycleEvent event, int32_t role, int32_t deviceIndex,
 		int32_t result, uint32_t statusFlags, double pvrTime) {
-		if (!IsRecording()) {
-			return;
+		if (sessionToken == InvalidSessionToken) {
+			return false;
 		}
-
 		LifecycleSample sample = {};
 		sample.event = static_cast<uint32_t>(event);
 		sample.role = role;
@@ -283,25 +324,58 @@ namespace CaappTelemetry {
 		sample.result = result;
 		sample.pvrStatusFlags = statusFlags;
 		sample.pvrTime = pvrTime;
-		TrySubmit(RecordTypeLifecycle, ReadQpc(), &sample, sizeof(sample), false);
+		return TrySubmit(sessionToken, RecordTypeLifecycle, ReadQpc(), &sample, sizeof(sample), false);
 	}
 
-	bool Recorder::TrySubmit(uint32_t type, int64_t qpc, const void* payload, size_t payloadSize, bool trackingSample) {
-		if (!IsRecording()) {
+	bool Recorder::TryEnterSubmission(SessionToken sessionToken) {
+		if (sessionToken == InvalidSessionToken) {
 			return false;
 		}
+		uint64_t state = submissionState.load(std::memory_order_acquire);
+		while ((state & SubmissionClosedBit) == 0 &&
+			static_cast<SessionToken>((state >> 32) & SubmissionGenerationMask) == sessionToken) {
+			if ((state & SubmissionCountMask) == SubmissionCountMask) {
+				return false;
+			}
+			if (submissionState.compare_exchange_weak(state, state + 1,
+				std::memory_order_acq_rel, std::memory_order_acquire)) {
+				return true;
+			}
+		}
+		return false;
+	}
+
+	void Recorder::LeaveSubmission() {
+		submissionState.fetch_sub(1, std::memory_order_release);
+	}
+
+	bool Recorder::TrySubmit(SessionToken sessionToken, uint32_t type, int64_t qpc,
+		void* payload, size_t payloadSize, bool trackingSample) {
+		SubmissionGuard submission(*this, sessionToken);
+		if (!submission) {
+			return false;
+		}
+
+#ifdef CAAPP_TELEMETRY_TESTING
+		if (const auto hook = testHook.load(std::memory_order_acquire)) {
+			hook(TestPoint::Admitted, testHookContext.load(std::memory_order_acquire));
+		}
+#endif
 
 		LARGE_INTEGER begin = {};
 		QueryPerformanceCounter(&begin);
 		std::unique_lock<std::mutex> queueLock(queueMutex, std::try_to_lock);
 		if (!queueLock.owns_lock()) {
+		#ifdef CAAPP_TELEMETRY_TESTING
+			if (const auto hook = testHook.load(std::memory_order_acquire)) {
+				hook(TestPoint::QueueTryLockFailedBeforeDrop, testHookContext.load(std::memory_order_acquire));
+			}
+		#endif
 			(trackingSample ? droppedTrackingSamples : droppedOtherRecords).fetch_add(1, std::memory_order_relaxed);
 			return false;
 		}
-		if (!IsRecording() || queueCount == QueueCapacity || payloadSize > sizeof(queue[0].payload)) {
-			if (IsRecording()) {
-				(trackingSample ? droppedTrackingSamples : droppedOtherRecords).fetch_add(1, std::memory_order_relaxed);
-			}
+		if (queueCount == QueueCapacity || payloadSize > sizeof(queue[0].payload)) {
+			(trackingSample ? droppedTrackingSamples : droppedOtherRecords).fetch_add(1, std::memory_order_relaxed);
 			return false;
 		}
 
@@ -323,6 +397,27 @@ namespace CaappTelemetry {
 		return true;
 	}
 
+	void Recorder::AppendShutdownLifecycleRecord() {
+		LifecycleSample sample = {};
+		sample.event = static_cast<uint32_t>(LifecycleEvent::RecorderStopped);
+		QueueRecord* slot = nullptr;
+		{
+			std::lock_guard<std::mutex> queueLock(queueMutex);
+			if (!queue || queueCount == QueueCapacity) {
+				droppedOtherRecords.fetch_add(1, std::memory_order_relaxed);
+				return;
+			}
+			slot = &queue[queueTail];
+			slot->type = RecordTypeLifecycle;
+			slot->sequence = nextRecordSequence++;
+			slot->qpcTimestamp = ReadQpc();
+			std::memcpy(&slot->payload.lifecycle, &sample, sizeof(sample));
+			queueTail = (queueTail + 1) % QueueCapacity;
+			++queueCount;
+		}
+		SetEvent(static_cast<HANDLE>(wakeEvent));
+	}
+
 	bool Recorder::TryPop(QueueRecord& record) {
 		std::lock_guard<std::mutex> queueLock(queueMutex);
 		if (!queueCount) {
@@ -334,10 +429,30 @@ namespace CaappTelemetry {
 		return true;
 	}
 
+#ifdef CAAPP_TELEMETRY_TESTING
+	void Recorder::SetTestHook(TestHook hook, void* context) {
+		testHookContext.store(context, std::memory_order_release);
+		testHook.store(hook, std::memory_order_release);
+	}
+
+	void Recorder::LockQueueForTesting() {
+		queueMutex.lock();
+	}
+
+	void Recorder::UnlockQueueForTesting() {
+		queueMutex.unlock();
+	}
+#endif
+
 	void Recorder::WriterThread() {
 		QueueRecord record = {};
 		while (true) {
 			WaitForSingleObject(static_cast<HANDLE>(wakeEvent), 100);
+		#ifdef CAAPP_TELEMETRY_TESTING
+			if (const auto hook = testHook.load(std::memory_order_acquire)) {
+				hook(TestPoint::WriterBeforePop, testHookContext.load(std::memory_order_acquire));
+			}
+		#endif
 			while (TryPop(record)) {
 				WriteRecord(record);
 			}

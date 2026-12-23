@@ -97,6 +97,7 @@ namespace CaappTelemetry {
 		float joystick[2];
 		uint32_t buttons;
 		uint32_t touches;
+		int32_t pvrQueryResult;
 	};
 
 	struct LifecycleSample {
@@ -131,17 +132,30 @@ namespace CaappTelemetry {
 
 	class Recorder {
 	public:
+		using SessionToken = uint32_t;
+		static constexpr SessionToken InvalidSessionToken = 0;
+
 		static Recorder& Instance();
 
 		bool StartForPvrSession();
 		void StopForPvrSession();
 		bool IsRecording() const;
-		uint64_t NextSampleId();
+		SessionToken CaptureSessionToken() const;
 		uint64_t QpcFrequency() const;
-		void RecordTrackingSample(TrackingSample& sample);
-		void RecordInputSample(const pvrInputState& input, uint32_t side, int32_t deviceIndex, int32_t role);
-		void RecordLifecycle(LifecycleEvent event, int32_t role = -1, int32_t deviceIndex = -1,
-			int32_t result = 0, uint32_t statusFlags = 0, double pvrTime = 0.0);
+		uint64_t NextSampleId();
+		bool RecordTrackingSample(TrackingSample& sample, SessionToken sessionToken);
+		bool RecordInputSample(const pvrInputState& input, pvrResult queryResult, uint32_t side,
+			int32_t deviceIndex, int32_t role, SessionToken sessionToken);
+		bool RecordLifecycle(SessionToken sessionToken, LifecycleEvent event, int32_t role = -1,
+			int32_t deviceIndex = -1, int32_t result = 0, uint32_t statusFlags = 0, double pvrTime = 0.0);
+
+#ifdef CAAPP_TELEMETRY_TESTING
+		enum class TestPoint { Admitted, QueueTryLockFailedBeforeDrop, WriterBeforePop };
+		using TestHook = void (*)(TestPoint point, void* context);
+		void SetTestHook(TestHook hook, void* context);
+		void LockQueueForTesting();
+		void UnlockQueueForTesting();
+#endif
 
 	private:
 		Recorder() = default;
@@ -150,10 +164,18 @@ namespace CaappTelemetry {
 		Recorder& operator=(const Recorder&) = delete;
 
 		struct QueueRecord;
+		class SubmissionGuard;
 		static constexpr size_t QueueCapacity = 8192;
+		static constexpr uint64_t SubmissionClosedBit = uint64_t{ 1 } << 63;
+		static constexpr uint64_t SubmissionCountMask = 0xFFFFFFFFull;
+		static constexpr uint32_t SubmissionGenerationMask = 0x7FFFFFFFu;
 
 		bool IsEnabledByEnvironment() const;
-		bool TrySubmit(uint32_t type, int64_t qpc, const void* payload, size_t payloadSize, bool trackingSample);
+		bool TryEnterSubmission(SessionToken sessionToken);
+		void LeaveSubmission();
+		bool TrySubmit(SessionToken sessionToken, uint32_t type, int64_t qpc,
+			void* payload, size_t payloadSize, bool trackingSample);
+		void AppendShutdownLifecycleRecord();
 		bool TryPop(QueueRecord& record);
 		void WriterThread();
 		void WriteRecord(const QueueRecord& record);
@@ -175,9 +197,13 @@ namespace CaappTelemetry {
 		std::atomic<uint64_t> droppedOtherRecords{ 0 };
 		std::atomic<uint64_t> nextTrackingSampleId{ 1 };
 		std::atomic<uint64_t> qpcFrequency{ 0 };
-		std::atomic<bool> recording{ false };
+		std::atomic<uint64_t> submissionState{ SubmissionClosedBit };
 		std::atomic<bool> stopRequested{ false };
 		std::atomic<bool> ioFailed{ false };
+#ifdef CAAPP_TELEMETRY_TESTING
+		std::atomic<TestHook> testHook{ nullptr };
+		std::atomic<void*> testHookContext{ nullptr };
+#endif
 	};
 
 	void CopyPvrPose(const pvrPoseStatef& source, PvrPoseSample& destination);

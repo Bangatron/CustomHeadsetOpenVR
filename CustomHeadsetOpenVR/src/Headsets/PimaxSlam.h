@@ -2,6 +2,7 @@
 #include "BaseHeadset.h"
 #include "../Helpers/PimaxCommon.h"
 #include <atomic>
+#include <mutex>
 #include <thread>
 
 class PimaxSlamDriver : public BaseHeadsetShim, public PimaxCommon {
@@ -18,6 +19,7 @@ public:
 	virtual void RunFrame() override;
 	virtual void RunPvrBackground() override;
 	virtual void HandleEvent(const vr::VREvent_t& event) override;
+	virtual void PrepareForPvrSessionShutdown() override;
 
 	void StartPvrTracking();
 	void StopPvrTracking();
@@ -26,5 +28,6 @@ private:
 	void PvrTrackingThread();
 
 	std::thread pvrTrackingThread;
+	std::mutex pvrTrackingThreadMutex;
 	std::atomic<bool> pvrTrackingRunning;
 };

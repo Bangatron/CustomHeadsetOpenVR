@@ -132,7 +132,11 @@ const char *const *CustomHeadsetDeviceProvider::GetInterfaceVersions(){
 bool CustomHeadsetDeviceProvider::ShouldBlockStandbyMode(){
 	return false;
 }
-void CustomHeadsetDeviceProvider::Cleanup(){}
+void CustomHeadsetDeviceProvider::Cleanup(){
+	#ifdef PVR_EXISTS
+	PimaxCommon::ShutdownPvrWorker();
+	#endif
+}
 void CustomHeadsetDeviceProvider::EnterStandby(){}
 void CustomHeadsetDeviceProvider::LeaveStandby(){}
 

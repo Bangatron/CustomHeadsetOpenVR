@@ -2,6 +2,7 @@
 #include "../Config/Config.h"
 
 #include <atomic>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <shared_mutex>
@@ -44,6 +45,9 @@ public:
 #ifdef PVR_EXISTS
 	static pvrSessionHandle GetPvrSession(bool forceTryConnect = false);
 	static double GetPvrTime();
+	static bool IsPvrSessionShuttingDown();
+	static void ShutdownPvrWorker();
+	virtual void PrepareForPvrSessionShutdown();
 #endif
 	static Config::BaseHeadsetConfig& PatchConfig(Config::BaseHeadsetConfig& config);
 	static Config::PimaxHeadsetConfig& GetHeadsetConfig();
@@ -75,6 +79,7 @@ private:
 	void EyeTrackingThread();
 
 	pvrHmdInfo hmdInfo = {};
+	std::mutex eyeTrackingThreadMutex;
 	std::thread eyeTrackingThread;
 	std::atomic<bool> eyeTrackingRunning;
 	uint32_t lastSceneApplicationPid = 0;

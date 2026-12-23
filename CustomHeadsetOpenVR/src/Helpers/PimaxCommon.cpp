@@ -397,9 +397,51 @@ static PimaxDirectUSB pimaxDirectUSB = {};
 
 #ifdef PVR_EXISTS
 void PvrThread();
-std::atomic<bool> pvrThreadRunning;
+std::atomic<bool> pvrThreadRunning{ false };
+static std::mutex s_pvrThreadMutex;
+static std::thread s_pvrThread;
+static std::atomic<bool> s_pvrThreadStopRequested{ false };
+static bool s_pvrThreadShutdown = false;
+static std::atomic<bool> s_pvrSessionShuttingDown{ false };
 static std::set<PimaxCommon*> sPimaxCommonInstances;
 static std::mutex sPimaxCommonInstanceMutex;
+
+static void StopPvrDependentThreads() {
+	std::lock_guard<std::mutex> instancesLock(sPimaxCommonInstanceMutex);
+	for (PimaxCommon* instance : sPimaxCommonInstances) {
+		instance->PrepareForPvrSessionShutdown();
+	}
+}
+
+static void ShutdownPvrResources() {
+	s_pvrSessionShuttingDown.store(true, std::memory_order_release);
+	StopPvrDependentThreads();
+	std::unique_lock<std::shared_mutex> pvrLock(PimaxCommon::pvrLock);
+	auto& telemetryRecorder = CaappTelemetry::Recorder::Instance();
+	if (s_pvrSession) {
+		const auto sessionToken = telemetryRecorder.CaptureSessionToken();
+		if (sessionToken != CaappTelemetry::Recorder::InvalidSessionToken) {
+			telemetryRecorder.RecordLifecycle(sessionToken,
+				CaappTelemetry::LifecycleEvent::PvrSessionTerminated,
+				-1, -1, 0, 0, pvr_getTimeSeconds(s_pvr));
+		}
+	}
+	telemetryRecorder.StopForPvrSession();
+	if (s_pvrSession) {
+		pvr_destroySession(s_pvrSession);
+		s_pvrSession = {};
+	}
+	if (s_pvr) {
+		pvr_shutdown(s_pvr);
+		s_pvr = {};
+	}
+	s_info.pvrConnected = false;
+	s_info.isOpenPortEnabled = false;
+	s_info.useSlamTracking = false;
+	s_info.hasEyeTracking = false;
+	s_info.connected = s_info.directConnected;
+	pvrButtonState = 0;
+}
 
 static bool EnsurePvrSession(bool forceTryConnect = false) {
 	// One-time check: PVR can only be initialized if Pimax Play or Pimax Evo is installed.
@@ -429,10 +471,20 @@ static bool EnsurePvrSession(bool forceTryConnect = false) {
 		// Also don't try re-connecting to the PVR API as the PVR thread will handle it
 		return false;
 	}
-	if (!pvrThreadRunning.exchange(true)) {
-		DriverLog("Starting PVR thread");
-		std::thread pvrThread = std::thread(PvrThread);
-		pvrThread.detach();
+	{
+		std::lock_guard<std::mutex> threadLock(s_pvrThreadMutex);
+		if (s_pvrThreadShutdown) {
+			return false;
+		}
+		if (s_pvrThread.joinable() && !pvrThreadRunning.load(std::memory_order_acquire)) {
+			s_pvrThread.join();
+		}
+		if (!s_pvrThread.joinable()) {
+			DriverLog("Starting PVR thread");
+			s_pvrThreadStopRequested.store(false, std::memory_order_release);
+			pvrThreadRunning.store(true, std::memory_order_release);
+			s_pvrThread = std::thread(PvrThread);
+		}
 	}
 	if (!s_pvr) {
 		if (pvr_initialise(&s_pvr) != pvr_success) {
@@ -446,7 +498,8 @@ static bool EnsurePvrSession(bool forceTryConnect = false) {
 		}
 		auto& telemetryRecorder = CaappTelemetry::Recorder::Instance();
 		if (telemetryRecorder.StartForPvrSession()) {
-			telemetryRecorder.RecordLifecycle(CaappTelemetry::LifecycleEvent::PvrSessionCreated,
+			telemetryRecorder.RecordLifecycle(telemetryRecorder.CaptureSessionToken(),
+				CaappTelemetry::LifecycleEvent::PvrSessionCreated,
 				-1, -1, 0, 0, pvr_getTimeSeconds(s_pvr));
 		}
 	}
@@ -538,6 +591,7 @@ static bool EnsurePvrSession(bool forceTryConnect = false) {
 			DriverLog("Canting Angle: %.2f deg", s_info.cantingAngle);
 			s_info.hasEyeTracking = HeadsetHasEyeTracking(s_info.headsetType);
 			s_info.connected = true;
+			s_pvrSessionShuttingDown.store(false, std::memory_order_release);
 		}
 	}
 	return true;
@@ -545,7 +599,7 @@ static bool EnsurePvrSession(bool forceTryConnect = false) {
 
 void PvrThread(){
 	bool wasEverSuccessful = false;
-	while(true){
+	while(!s_pvrThreadStopRequested.load(std::memory_order_acquire)){
 		EnsurePvrSession(true);
 		
 		if(s_pvrSession){
@@ -578,19 +632,11 @@ void PvrThread(){
 				if (wasEverSuccessful) {
 					DriverLog("Detected loss of connection to the headset");
 				}
-				std::lock_guard<std::shared_mutex> lock(PimaxCommon::pvrLock);
 				if (wasEverSuccessful) {
 					DriverLog("Destroying PVR session");
 				}
-				CaappTelemetry::Recorder::Instance().RecordLifecycle(
-					CaappTelemetry::LifecycleEvent::PvrSessionTerminated,
-					-1, -1, 0, 0, pvr_getTimeSeconds(s_pvr));
-				CaappTelemetry::Recorder::Instance().StopForPvrSession();
-				pvr_destroySession(s_pvrSession);
-				pvr_shutdown(s_pvr);
 				s_info.pvrConnected = false;
-				s_pvrSession = {};
-				s_pvr = {};
+				ShutdownPvrResources();
 				wasEverSuccessful = false;
 			} else {
 				wasEverSuccessful = true;
@@ -607,6 +653,8 @@ void PvrThread(){
 			break;
 		}
 	}
+	ShutdownPvrResources();
+	pvrThreadRunning.store(false, std::memory_order_release);
 }
 #endif // PVR_EXISTS
 
@@ -653,6 +701,10 @@ pvrSessionHandle PimaxCommon::GetPvrSession(bool forceTryConnect) {
 
 double PimaxCommon::GetPvrTime() {
 	return pvr_getTimeSeconds(s_pvr);
+}
+
+bool PimaxCommon::IsPvrSessionShuttingDown() {
+	return s_pvrSessionShuttingDown.load(std::memory_order_acquire);
 }
 #endif
 
@@ -706,6 +758,26 @@ Config::PimaxHeadsetConfig& PimaxCommon::GetHeadsetConfigDefault(){
 
 #ifdef PVR_EXISTS
 
+void PimaxCommon::ShutdownPvrWorker() {
+	std::thread worker;
+	{
+		std::lock_guard<std::mutex> threadLock(s_pvrThreadMutex);
+		s_pvrThreadShutdown = true;
+		s_pvrThreadStopRequested.store(true, std::memory_order_release);
+		if (s_pvrThread.joinable()) {
+			worker = std::move(s_pvrThread);
+		}
+	}
+	if (worker.joinable()) {
+		worker.join();
+	}
+	ShutdownPvrResources();
+}
+
+void PimaxCommon::PrepareForPvrSessionShutdown() {
+	StopEyeTracking();
+}
+
 PimaxCommon::PimaxCommon() {
 	// Register this instance in the global set
 	{
@@ -732,14 +804,17 @@ bool PimaxCommon::HasEyeTracking() const {
 }
 
 void PimaxCommon::StartEyeTracking() {
-	if (s_pvrSession && !eyeTrackingRunning.exchange(true)) {
+	std::lock_guard<std::mutex> threadLock(eyeTrackingThreadMutex);
+	if (!IsPvrSessionShuttingDown() && s_pvrSession && !eyeTrackingRunning.exchange(true)) {
 		DriverLog("Starting eye tracking thread");
 		eyeTrackingThread = std::thread(&PimaxCommon::EyeTrackingThread, this);
 	}
 }
 
 void PimaxCommon::StopEyeTracking() {
-	if (eyeTrackingRunning.exchange(false) && eyeTrackingThread.joinable()) {
+	std::lock_guard<std::mutex> threadLock(eyeTrackingThreadMutex);
+	eyeTrackingRunning.store(false, std::memory_order_release);
+	if (eyeTrackingThread.joinable()) {
 		DriverLog("Stopping eye tracking thread");
 		eyeTrackingThread.join();
 		eyeTrackingThread = {};
